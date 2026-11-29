@@ -6,8 +6,8 @@ from apoyo import config_prueba
 from modulos.analisis import logica as analisis
 from modulos.bd.logica import RepositorioMemoria
 from modulos.ejecucion.logica import Estado, Lote
-from modulos.informe.logica import (GRIS_CLARO, adjunto_html, cuerpo_html, cuerpo_texto, duracion, estilo_diff,
-                                    estilo_puntos, numero, porcentaje)
+from modulos.informe.logica import (GRIS_CLARO, adjunto_html, asunto, cuerpo_html, cuerpo_texto, duracion,
+                                    estilo_diff, estilo_puntos, fecha_corta, fecha_hora, numero, porcentaje)
 
 
 def test_formatos():
@@ -19,11 +19,13 @@ def test_formatos():
     assert porcentaje(float("nan")) == ""
     assert numero(17.255) == "17,26"
     assert duracion(3725) == "1 h 02 min" and duracion(95) == "1 min 35 s"
+    assert fecha_corta("2026-11-27") == "27-nov-2026" and fecha_corta("2026-09-03") == "03-sep-2026"
+    assert fecha_hora("2026-11-28T04:54:43") == "28-nov-2026 04:54" and fecha_hora(None) == "—"
 
 
 def test_colores():
     estilo, texto = estilo_puntos(15.99, 16, 26.31)
-    assert GRIS_CLARO in estilo and texto == "15,99 (poco)"
+    assert GRIS_CLARO in estilo and texto == "15,99"          # sin sufijo "(poco)": basta el gris
     claro, texto16 = estilo_puntos(16, 16, 26.31)
     oscuro, _ = estilo_puntos(26.31, 16, 26.31)
     assert texto16 == "16,00" and claro != oscuro and "#1b7a35" in oscuro
@@ -33,11 +35,16 @@ def test_colores():
     assert estilo_diff(float("nan"), 100) == ("", "")
 
 
-def _resumen(tmp_path):
-    import principal
+def _preparar(tmp_path):
     config = config_prueba(tmp_path)
     for nombre in ("dir_ejecuciones", "dir_informes", "dir_logs"):
         config.ruta(nombre).mkdir(parents=True, exist_ok=True)
+    return config
+
+
+def _resumen(tmp_path):
+    import principal
+    config = _preparar(tmp_path)
     repo = RepositorioMemoria([("2026-11-21", "AAA", 20, 10), ("2026-11-28", "AAA", 22, 11),
                                ("2026-11-21", "BBB", 18, 10), ("2026-11-28", "BBB", 12, 9),
                                ("2026-11-28", "CCC", 17, 5)])
@@ -51,30 +58,62 @@ def _resumen(tmp_path):
 def test_adjunto_html(tmp_path):
     r = _resumen(tmp_path)
     html = adjunto_html(r)
-    assert "<h1>finviz_analysis</h1>" in html and "<h2>Prueba</h2>" in html
-    assert "primera descarga de empresa): 2026-11-28 00:01:00" in html
-    assert "última descarga de empresa): 2026-11-28 00:51:00" in html
+    assert "<h1>PROYECTO: finviz_analysis</h1>" in html
+    assert "<b>EJECUCIÓN:</b> de 28-nov-2026 00:01 a 28-nov-2026 00:51</p>" in html
+    assert "<b>OBJETIVO:</b> Prueba</p>" in html
+    assert "Puntos: gris si &lt; 16; escala de verdes &gt;= 16. Máximo teórico: 26,31" in html
+    assert "Diferenciales (diff): variación en % del último dato" in html
+    assert "Requiere tener datos de al menos 8 semanas." in html
     cab = re.findall(r"<th>(.*?)</th>", html)
     assert cab == ["ticker", "puntos_solvencia", "fecha", "diff_last_week", "diff_last_month",
                    "diff_last_3_months", "diff_last_6_months", "diff_last_9_months", "diff_last_12_months",
                    "corr_puntos_precio"]
     orden = re.findall(r'\?tickers=([A-Z]+)"', html)
     assert orden == ["AAA", "BBB", "CCC"]                 # +10 %, -33,3 %, sin dato
-    assert "+10,0 %" in html and "-33,3 %" in html and "12,00 (poco)" in html
+    assert "+10,0 %" in html and "-33,3 %" in html and ">12,00<" in html and "(poco)" not in html
+
+
+def test_adjunto_buscador_y_scroll(tmp_path):
+    html = adjunto_html(_resumen(tmp_path))
+    assert '<input id="buscar"' in html and "<script>" in html and "indexOf(q)===0" in html
+    assert re.findall(r'<tr data-ticker="([A-Z]+)">', html) == ["AAA", "BBB", "CCC"]
+    assert '<div class="marco"><table id="detalle">' in html and "white-space:nowrap" in html
 
 
 def test_cuerpo_resumen(tmp_path):
     r = _resumen(tmp_path)
     texto = cuerpo_texto(r)
-    assert "Tickers pedidos: 4. Con puntos: 3. Sin ficha de Finviz: 1." in texto
-    assert "Duración total: 50 min 00 s" in texto
-    assert "mínima 20 min 00 s, media 25 min 00 s, máxima 30 min 00 s" in texto
-    assert "Bloqueos del proxy r.jina.ai: 1." in texto
-    assert "Con 16 puntos o más: 2 de 3." in texto
-    assert "AAA | 20,00 | 22,00 | +2,00 | +10,0 %" in texto
-    assert "BBB | 18,00 | 12,00 | -6,00 | -33,3 %" in texto
-    assert "Datos insuficientes" in texto
-    assert "Tabla en MariaDB" in texto
+    assert texto.startswith("PROYECTO: finviz_analysis\n\nOBJETIVO: Prueba\n\nEJECUCIÓN:\n")
+    assert "- Periodo: de 28-nov-2026 00:01 a 28-nov-2026 00:51\n" in texto
+    assert "- Duración total (2 lotes): 50 min 00 s.\n" in texto
+    assert "- Estadísticas de lotes: mínima 20 min 00 s, media 25 min 00 s, máxima 30 min 00 s" in texto
+    assert "- Bloqueos del proxy: 1\n" in texto
+    assert "EMPRESAS: total=4 donde 3 tienen puntos y 1 no tienen ficha en Finviz.\n" in texto
+    assert "PUNTUACIONES:\n- Detalle: ver HTML adjunto.\n- En la última ejecución: Mínimo" in texto
+    assert "- Hay 2 empresas (de 3) que tienen >= 16 puntos.\n" in texto
+    assert "- Top 1 que más suben (de 21-nov-2026 a 28-nov-2026):\n" in texto
+    assert "    AAA | 20,00 | 22,00 | +2,00 | +10,0 %" in texto
+    assert "- Bottom 1 que más bajan (de 21-nov-2026 a 28-nov-2026):\n" in texto
+    assert "    BBB | 18,00 | 12,00 | -6,00 | -33,3 %" in texto
+    assert 'CORRELACIÓN "PUNTUACIÓN VS PRECIO":\n- Datos insuficientes' in texto
+    assert "ESPACIO EN DISCO:\n- Carpeta de datos del proceso: " in texto
+    assert "- Tabla en MariaDB (datos + índices, estimación de InnoDB): " in texto
     html = cuerpo_html(r)
-    assert "<title>finviz_analysis - Solvencia semanal 2026-11-28 (3 empresas)</title>" in html
+    assert asunto(r) == "SOLVENCIA - Puntos 3 empresas (28-nov-2026)"
+    assert f"<title>{asunto(r)}</title>" in html and "<p><b>PROYECTO:</b> finviz_analysis</p>" in html
+    assert "<li>Top 1 que más suben (de 21-nov-2026 a 28-nov-2026):<table" in html
     assert isinstance(r.detalle, pd.DataFrame) and analisis.COLUMNA_CORRELACION in r.detalle
+
+
+def test_resumen_primera_ejecucion(tmp_path):
+    """Con una sola ejecucion, Top y Bottom dicen que falta una segunda."""
+    import principal
+    config = _preparar(tmp_path)
+    repo = RepositorioMemoria([("2026-11-27", "AAA", 20, 10)])
+    lotes = [Lote(1, 0, "2026-11-27T23:00:10", "2026-11-28T04:54:43", 1, 1, False, False)]
+    estado = Estado("2026-11-27", "2026-11-27T23:00:00", "2026-11-28T21:00:00", n_universo=1,
+                    pedidos=["AAA"], lotes=lotes, terminada=True)
+    texto = cuerpo_texto(principal.construir_resumen(config, repo, estado, ["AAA"], {}))
+    assert "- Top 10: Hace falta una segunda ejecución para comparar.\n" in texto
+    assert "- Bottom 10: Hace falta una segunda ejecución para comparar.\n" in texto
+    assert "- Periodo: de 27-nov-2026 23:00 a 28-nov-2026 04:54\n" in texto

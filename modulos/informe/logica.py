@@ -1,14 +1,16 @@
 """
 Informe de cada ejecucion semanal (diseno_funcional.md 9.5-9.6):
 
-  - adjunto HTML autocontenido: titulo, subtitulo, inicio y fin de la
-    ejecucion (primera y ultima descarga de empresa) y la tabla de DETALLE,
-    una fila por ticker, ordenada por diff_last_week descendente;
-  - cuerpo del email (HTML y texto plano): el resumen ejecutivo.
+  - adjunto HTML autocontenido: proyecto, periodo de la ejecucion (primera
+    y ultima descarga de empresa), objetivo, un buscador por ticker
+    (JavaScript embebido) y la tabla de DETALLE, una fila por ticker,
+    ordenada por diff_last_week descendente;
+  - cuerpo del email (HTML y texto plano): el resumen ejecutivo, en
+    secciones "TITULO: texto" con vinetas.
 
 Colores de la tabla de detalle:
   - puntos >= umbral: escala de verdes, mas intensa cuantos mas puntos (del
-    umbral al maximo teorico); por debajo: fondo gris claro y "(poco)";
+    umbral al maximo teorico); por debajo: fondo gris claro;
   - diff_*: rojos si son negativos y verdes si son positivos, mas intensos
     cuanto mayor es |diff|, saturando en analisis.saturacion_diff_pct.
 """
@@ -28,7 +30,7 @@ BLANCO = (255, 255, 255)
 VERDE_CLARO, VERDE_OSCURO = (226, 244, 224), (27, 122, 53)
 ROJO_OSCURO = (183, 28, 28)
 GRIS_CLARO = "#ececec"
-SUFIJO_POCO = " (poco)"
+MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 
 # ----------------------------------------------------------------- formatos
@@ -67,8 +69,18 @@ def duracion(segundos) -> str:
     return f"{h} h {m:02d} min" if h else (f"{m} min {s:02d} s" if m else f"{s} s")
 
 
+def fecha_corta(x) -> str:
+    """'2026-11-27' (o un date/Timestamp) -> '27-nov-2026'."""
+    d = pd.Timestamp(x)
+    return f"{d.day:02d}-{MESES[d.month - 1]}-{d.year}"
+
+
 def fecha_hora(texto: str | None) -> str:
-    return texto.replace("T", " ") if texto else "—"
+    """'2026-11-27T23:00:10' -> '27-nov-2026 23:00'. Raya si no hay dato."""
+    if not texto:
+        return "—"
+    d = pd.Timestamp(texto)
+    return f"{fecha_corta(d)} {d:%H:%M}"
 
 
 # ------------------------------------------------------------------ colores
@@ -91,7 +103,7 @@ def estilo_puntos(puntos, umbral: float, maximo: float) -> tuple[str, str]:
     if _vacio(puntos):
         return "", ""
     if puntos < umbral:
-        return f"background:{GRIS_CLARO};color:#555", numero(puntos) + SUFIJO_POCO
+        return f"background:{GRIS_CLARO};color:#555", numero(puntos)
     t = (puntos - umbral) / (maximo - umbral) if maximo > umbral else 1.0
     fondo = _mezcla(VERDE_CLARO, VERDE_OSCURO, t)
     return f"background:{_hex(fondo)};color:{_texto_sobre(fondo)}", numero(puntos)
@@ -110,8 +122,8 @@ def estilo_diff(valor, saturacion: float) -> tuple[str, str]:
 @dataclass
 class Resumen:
     """Todo lo que cuenta el informe de una ejecucion."""
-    titulo: str
-    subtitulo: str
+    titulo: str                 # nombre del proyecto
+    objetivo: str
     fecha: str
     inicio_descargas: str | None
     fin_descargas: str | None
@@ -127,8 +139,29 @@ class Resumen:
     umbral: float
     maximo: float
     saturacion: float
+    top_n: int = 10
     url_web: str = ""
     avisos: list = field(default_factory=list)
+
+
+@dataclass
+class Vineta:
+    """Una linea '- texto' del resumen, con una tabla opcional debajo: (cabeceras, filas)."""
+    texto: str
+    tabla: tuple | None = None
+
+
+@dataclass
+class Seccion:
+    """'TITULO: texto' seguido de sus vinetas."""
+    titulo: str
+    texto: str = ""
+    vinetas: list = field(default_factory=list)
+
+
+def periodo(r: Resumen) -> str:
+    """'de 27-nov-2026 23:00 a 28-nov-2026 04:54' (primera y ultima descarga de empresa)."""
+    return f"de {fecha_hora(r.inicio_descargas)} a {fecha_hora(r.fin_descargas)}"
 
 
 def _tabla_html(cabeceras: list[str], filas: list[list[str]]) -> str:
@@ -175,96 +208,134 @@ def _conclusion(c: Correlaciones) -> str:
             f"{COLUMNA_CORRELACION} del adjunto.")
 
 
-def lineas_resumen(r: Resumen) -> list[tuple[str, list]]:
-    """Secciones del resumen ejecutivo: [(titulo, [lineas o ('tabla', cabeceras, filas)])]."""
-    rc, du, pu, mv = r.recuento, r.duraciones, r.puntos, r.movimientos
-    lotes = du["lotes"]
-    secciones = [
-        ("Ejecución", [
-            f"Fecha de la ejecución: {r.fecha}. Primera descarga: {fecha_hora(r.inicio_descargas)}; "
-            f"última: {fecha_hora(r.fin_descargas)}.",
-            f"Tickers pedidos: {rc['n_universo']}. Con puntos: {rc['n_con_puntos']}. Sin ficha de Finviz: "
-            f"{rc['n_sin_ficha']}." + (f" No procesados (no se llegaron a pedir): {rc['n_no_procesados']}."
-                                       if rc["n_no_procesados"] else ""),
-            f"Duración total: {duracion(du['total_seg']) or '—'}. Por lote ({lotes['n']} lotes): mínima "
-            f"{duracion(lotes['min']) or '—'}, media {duracion(lotes['media']) or '—'}, máxima "
-            f"{duracion(lotes['max']) or '—'}, desviación típica {duracion(lotes['desv']) or '—'}.",
-            f"Bloqueos del proxy r.jina.ai: {r.n_bloqueos}.",
-        ]),
-        ("Puntuaciones de la última ejecución", [
-            f"Mínimo {numero(pu['min'])}, media {numero(pu['media'])}, máximo {numero(pu['max'])}, "
-            f"desviación típica {numero(pu['desv'])} (n = {pu['n']}).",
-            f"Con {numero(r.umbral, 0)} puntos o más: {pu['n_umbral']} de {pu['n']}.",
-        ]),
-    ]
+def _vinetas_movimientos(mv: dict, n: int) -> list[Vineta]:
+    """Top y bottom de la ultima ejecucion frente a la penultima, cada uno con su tabla debajo."""
+    if len(mv["fechas"]) != 2:
+        return [Vineta(f"Top {n}: Hace falta una segunda ejecución para comparar."),
+                Vineta(f"Bottom {n}: Hace falta una segunda ejecución para comparar.")]
     cab = ["Ticker", "Puntos antes", "Puntos ahora", "Dif. puntos", "Dif. %"]
-    if len(mv["fechas"]) == 2:
-        periodo = f"entre {mv['fechas'][0]:%Y-%m-%d} y {mv['fechas'][1]:%Y-%m-%d}"
-        secciones.append((f"Top {len(mv['suben'])} que más suben ({periodo})",
-                          [("tabla", cab, _filas_movimientos(mv["suben"]))] if len(mv["suben"]) else ["Ninguna sube."]))
-        secciones.append((f"Bottom {len(mv['bajan'])} que más bajan ({periodo})",
-                          [("tabla", cab, _filas_movimientos(mv["bajan"]))] if len(mv["bajan"]) else ["Ninguna baja."]))
-    else:
-        secciones.append(("Top y bottom 10", ["Hace falta una segunda ejecución para comparar."]))
+    entre = f"de {fecha_corta(mv['fechas'][0])} a {fecha_corta(mv['fechas'][1])}"
+    vinetas = []
+    for nombre, clave, que, ninguna in (("Top", "suben", "más suben", "Ninguna sube."),
+                                        ("Bottom", "bajan", "más bajan", "Ninguna baja.")):
+        df = mv[clave]
+        vinetas.append(Vineta(f"{nombre} {len(df)} que {que} ({entre}):", (cab, _filas_movimientos(df)))
+                       if len(df) else Vineta(f"{nombre} {n}: {ninguna}"))
+    return vinetas
+
+
+def secciones_resumen(r: Resumen) -> list[Seccion]:
+    """Secciones del resumen ejecutivo, en el orden del email (diseno_funcional.md 9.6)."""
+    rc, du, pu = r.recuento, r.duraciones, r.puntos
+    lotes = du["lotes"]
+    empresas = (f"total={rc['n_universo']} donde {rc['n_con_puntos']} tienen puntos y {rc['n_sin_ficha']} "
+                f"no tienen ficha en Finviz")
+    if rc["n_no_procesados"]:
+        empresas += f"; {rc['n_no_procesados']} no se llegaron a pedir"
     correlacion = _texto_correlacion(r.correlaciones)
     if _conclusion(r.correlaciones):
         correlacion.append(_conclusion(r.correlaciones))
-    secciones.append(("¿Si la puntuación sube, sube el precio?", correlacion))
-    secciones.append(("Espacio en disco", [
-        f"Carpeta de datos del proceso: {texto_tamano(r.tamano_dir)}. Tabla en MariaDB (datos + índices, "
-        f"estimación de InnoDB): {texto_tamano(r.tamano_tabla)}."]))
+    secciones = [
+        Seccion("PROYECTO", r.titulo),
+        Seccion("OBJETIVO", r.objetivo),
+        Seccion("EJECUCIÓN", vinetas=[
+            Vineta(f"Periodo: {periodo(r)}"),
+            Vineta(f"Duración total ({lotes['n']} lotes): {duracion(du['total_seg']) or '—'}."),
+            Vineta(f"Estadísticas de lotes: mínima {duracion(lotes['min']) or '—'}, media "
+                   f"{duracion(lotes['media']) or '—'}, máxima {duracion(lotes['max']) or '—'}, desviación "
+                   f"típica {duracion(lotes['desv']) or '—'}."),
+            Vineta(f"Bloqueos del proxy: {r.n_bloqueos}"),
+        ]),
+        Seccion("EMPRESAS", empresas + "."),
+        Seccion("PUNTUACIONES", vinetas=[
+            Vineta("Detalle: ver HTML adjunto."),
+            Vineta(f"En la última ejecución: Mínimo {numero(pu['min'])}, media {numero(pu['media'])}, máximo "
+                   f"{numero(pu['max'])}, desviación típica {numero(pu['desv'])} (n = {pu['n']})."),
+            Vineta(f"Hay {pu['n_umbral']} empresas (de {pu['n']}) que tienen >= {numero(r.umbral, 0)} puntos."),
+            *_vinetas_movimientos(r.movimientos, r.top_n),
+        ]),
+        Seccion('CORRELACIÓN "PUNTUACIÓN VS PRECIO"', vinetas=[Vineta(t) for t in correlacion]),
+        Seccion("ESPACIO EN DISCO", vinetas=[
+            Vineta(f"Carpeta de datos del proceso: {texto_tamano(r.tamano_dir)}"),
+            Vineta(f"Tabla en MariaDB (datos + índices, estimación de InnoDB): {texto_tamano(r.tamano_tabla)}."),
+        ]),
+    ]
     if r.avisos:
-        secciones.insert(0, ("Avisos", list(r.avisos)))
+        secciones.insert(2, Seccion("AVISOS", vinetas=[Vineta(a) for a in r.avisos]))
     return secciones
 
 
 CSS = """
 body{font-family:Segoe UI,Arial,sans-serif;color:#1a1a1a;background:#ffffff;margin:16px}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;font-weight:normal;color:#444;margin:0 0 12px}
+h1{font-size:20px;margin:0 0 6px}
 h3{font-size:15px;margin:18px 0 6px}p{margin:4px 0;font-size:13px}
+ul{margin:2px 0 10px;padding-left:22px;font-size:13px}li{margin:2px 0}
 table{border-collapse:collapse;font-size:12px}th,td{border:1px solid #d0d0d0;padding:3px 7px}
 th{background:#f3f3f3;text-align:left;position:sticky;top:0}td.n{text-align:right;white-space:nowrap}
-table.resumen td{text-align:right}table.resumen td:first-child{text-align:left}
+table.resumen{margin:4px 0 6px}table.resumen td{text-align:right}table.resumen td:first-child{text-align:left}
 .nota{color:#555;font-size:12px}
+.buscador{margin:8px 0;font-size:13px}.buscador input{font-size:13px;padding:3px 6px;width:12em}
+.marco{overflow:auto;max-height:80vh;max-width:100%;border:1px solid #d0d0d0}
+#detalle th,#detalle td{white-space:nowrap;padding:2px 5px;font-size:12px}
 """
 
 
+def _html_vineta(v: Vineta) -> str:
+    return f"<li>{escape(v.texto)}" + (_tabla_html(*v.tabla) if v.tabla else "") + "</li>"
+
+
 def cuerpo_html(r: Resumen) -> str:
-    partes = [f"<h1>{escape(r.titulo)}</h1><h2>{escape(r.subtitulo)} — resumen ejecutivo</h2>"]
-    for titulo, lineas in lineas_resumen(r):
-        partes.append(f"<h3>{escape(titulo)}</h3>")
-        for linea in lineas:
-            partes.append(_tabla_html(linea[1], linea[2]) if isinstance(linea, tuple) else f"<p>{escape(linea)}</p>")
-    partes.append('<p class="nota">El detalle de todas las empresas va en el HTML adjunto.</p>')
+    partes = []
+    for s in secciones_resumen(r):
+        partes.append(f"<p><b>{escape(s.titulo)}:</b> {escape(s.texto)}</p>")
+        if s.vinetas:
+            partes.append("<ul>" + "".join(_html_vineta(v) for v in s.vinetas) + "</ul>")
     return (f"<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>{escape(asunto(r))}</title>"
             f"<style>{CSS}</style></head><body>{''.join(partes)}</body></html>")
 
 
 def cuerpo_texto(r: Resumen) -> str:
-    salida = [f"{r.titulo} - {r.subtitulo} - resumen ejecutivo", ""]
-    for titulo, lineas in lineas_resumen(r):
-        salida.append(titulo.upper())
-        for linea in lineas:
-            if isinstance(linea, tuple):
-                salida.append("  " + " | ".join(linea[1]))
-                salida.extend("  " + " | ".join(f) for f in linea[2])
-            else:
-                salida.append("  " + linea)
+    salida = []
+    for s in secciones_resumen(r):
+        salida.append(f"{s.titulo}: {s.texto}".rstrip())
+        for v in s.vinetas:
+            salida.append(f"- {v.texto}")
+            if v.tabla:
+                salida.append("    " + " | ".join(v.tabla[0]))
+                salida.extend("    " + " | ".join(f) for f in v.tabla[1])
         salida.append("")
-    salida.append("El detalle de todas las empresas va en el HTML adjunto.")
-    return "\n".join(salida)
+    return "\n".join(salida).rstrip() + "\n"
 
 
 def asunto(r: Resumen) -> str:
-    return f"{r.titulo} - Solvencia semanal {r.fecha} ({r.recuento['n_con_puntos']} empresas)"
+    return f"SOLVENCIA - Puntos {r.recuento['n_con_puntos']} empresas ({fecha_corta(r.fecha)})"
 
 
 def nombre_adjunto(r: Resumen) -> str:
     return f"finviz_analysis_solvencia_{r.fecha}.html"
 
 
+# Buscador del adjunto: muestra las filas cuyo ticker empieza por lo escrito,
+# sin distinguir mayusculas. Con la caja vacia se ven todas las empresas.
+JS_BUSCADOR = """
+(function(){
+  var caja=document.getElementById('buscar'),cuenta=document.getElementById('cuenta');
+  var filas=document.querySelectorAll('#detalle tbody tr');
+  function filtra(){
+    var q=caja.value.trim().toUpperCase(),n=0;
+    for(var i=0;i<filas.length;i++){
+      var ver=filas[i].getAttribute('data-ticker').indexOf(q)===0;
+      filas[i].style.display=ver?'':'none';if(ver)n++;
+    }
+    cuenta.textContent=n+' de '+filas.length+' empresas';
+  }
+  caja.addEventListener('input',filtra);filtra();
+})();
+"""
+
+
 def adjunto_html(r: Resumen) -> str:
-    """Pagina autocontenida con la tabla de DETALLE."""
+    """Pagina autocontenida con la tabla de DETALLE y el buscador por ticker."""
     cabeceras = ["ticker", "puntos_solvencia", "fecha", *HORIZONTES, COLUMNA_CORRELACION]
     filas = []
     for fila in r.detalle.itertuples(index=False):
@@ -278,22 +349,31 @@ def adjunto_html(r: Resumen) -> str:
             estilo, texto = estilo_diff(d[h], r.saturacion)
             celdas.append(f'<td class="n" style="{estilo}">{escape(texto)}</td>')
         celdas.append(f'<td class="n">{escape(numero(d.get(COLUMNA_CORRELACION)))}</td>')
-        filas.append("<tr>" + "".join(celdas) + "</tr>")
+        filas.append(f'<tr data-ticker="{escape(str(d["ticker"]).upper())}">' + "".join(celdas) + "</tr>")
     th = "".join(f"<th>{escape(c)}</th>" for c in cabeceras)
-    leyenda = (f"Puntos: verde si llegan a {numero(r.umbral, 0)} (más intenso hasta el máximo teórico "
-               f"{numero(r.maximo)}); gris y \"(poco)\" por debajo. diff_*: variación en % del último dato "
-               f"de cada empresa frente al de hace una semana, 1, 3, 6, 9 y 12 meses; verde si sube, rojo si "
-               f"baja (más intenso hasta ±{numero(r.saturacion, 0)} %). {COLUMNA_CORRELACION}: rho de "
-               f"Spearman entre la variación semanal de los puntos y la del precio la semana siguiente "
-               f"(vacío si hay menos de {r.correlaciones.min_pares} semanas).")
+    umbral = numero(r.umbral, 0)
+    leyenda = [
+        f"Puntos: gris si < {umbral}; escala de verdes >= {umbral}. Máximo teórico: {numero(r.maximo)}",
+        "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, "
+        "1, 3, 6, 9 y 12 meses. Colores rojo a verde.",
+        "Correlación \"puntos vs precio\": rho de Spearman entre la variación SEMANAL de los puntos y la del "
+        f"precio la SEMANA SIGUIENTE. Requiere tener datos de al menos {r.correlaciones.min_pares} semanas.",
+    ]
     return (f"<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">"
             f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            f"<title>{escape(r.titulo)} - {escape(r.fecha)}</title><style>{CSS}</style></head><body>"
-            f"<h1>{escape(r.titulo)}</h1><h2>{escape(r.subtitulo)}</h2>"
-            f"<p>Fecha de inicio de ejecución (primera descarga de empresa): {escape(fecha_hora(r.inicio_descargas))}</p>"
-            f"<p>Fecha de fin de ejecución (última descarga de empresa): {escape(fecha_hora(r.fin_descargas))}</p>"
-            f"<h3>DETALLE ({len(r.detalle)} empresas)</h3><p class=\"nota\">{escape(leyenda)}</p>"
-            f"<table><thead><tr>{th}</tr></thead><tbody>{''.join(filas)}</tbody></table></body></html>")
+            f"<title>{escape(asunto(r))}</title><style>{CSS}</style></head><body>"
+            f"<h1>PROYECTO: {escape(r.titulo)}</h1>"
+            f"<p><b>EJECUCIÓN:</b> {escape(periodo(r))}</p>"
+            f"<p><b>OBJETIVO:</b> {escape(r.objetivo)}</p>"
+            f"<h3>DETALLE ({len(r.detalle)} empresas)</h3>"
+            + "".join(f'<p class="nota">{escape(t)}</p>' for t in leyenda) +
+            '<div class="buscador"><label for="buscar">Buscar ticker: </label>'
+            '<input id="buscar" type="search" autocomplete="off" placeholder="p. ej. AAPL"> '
+            '<span id="cuenta" class="nota"></span></div>'
+            # marco con scroll: cada empresa ocupa una sola linea aunque la ventana sea estrecha
+            f'<div class="marco"><table id="detalle"><thead><tr>{th}</tr></thead>'
+            f'<tbody>{"".join(filas)}</tbody></table></div>'
+            f"<script>{JS_BUSCADOR}</script></body></html>")
 
 
 def duraciones(lotes: list, inicio: str | None, fin: str | None) -> dict:

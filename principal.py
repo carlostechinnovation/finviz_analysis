@@ -99,14 +99,15 @@ def construir_resumen(config, repo, estado, universo, alias) -> informe.Resumen:
         avisos.append(f"{len(errores)} lotes fallaron (sus tickers pasaron a la repesca); primer error: "
                       f"{errores[0].error}")
     return informe.Resumen(
-        titulo=config.get("email.titulo", "finviz_analysis"), subtitulo=config.get("email.subtitulo", ""),
+        titulo=config.get("email.titulo", "finviz_analysis"), objetivo=config.get("email.objetivo", ""),
         fecha=estado.fecha, inicio_descargas=inicio, fin_descargas=fin, recuento=rc,
         duraciones=informe.duraciones(lotes, inicio, fin), n_bloqueos=sum(1 for l in lotes if l.bloqueo_proxy),
         puntos=analisis.estadisticas_puntos(df, float(p["umbral_puntos"])),
         movimientos=analisis.movimientos(df, int(p["top_n"])), correlaciones=corr, detalle=detalle,
         tamano_dir=tamano_directorio(config.ruta("dir_base")), tamano_tabla=repo.tamano_bytes(),
         umbral=float(p["umbral_puntos"]), maximo=float(p["puntos_maximos"]),
-        saturacion=float(p["saturacion_diff_pct"]), url_web=config.get("web.url", ""), avisos=avisos)
+        saturacion=float(p["saturacion_diff_pct"]), top_n=int(p["top_n"]), url_web=config.get("web.url", ""),
+        avisos=avisos)
 
 
 def publicar(config, resumen: informe.Resumen, con_email: bool) -> str:

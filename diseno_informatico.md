@@ -297,13 +297,15 @@ Schema `finvizanalysis` (`bd.database`; el `mariadb.database` del fichero de sec
 
 ## 8. Informe y email
 
-- **Adjunto** `finviz_analysis_solvencia_<fecha>.html` (`modulos/informe`). Es un HTML autocontenido, con CSS en línea y sin JavaScript, que lleva:
-  - el título (`email.titulo`) y el subtítulo (`email.subtitulo`);
-  - la primera y la última descarga de empresa (inicio del primer lote y fin del último);
-  - la tabla de DETALLE, con las columnas y colores de diseno_funcional §9.5, ordenada por `diff_last_week` descendente.
+- **Adjunto** `finviz_analysis_solvencia_<fecha>.html` (`modulos/informe`, `adjunto_html`). Es un HTML autocontenido, con el CSS y el JavaScript embebidos (sin ficheros ni librerías externas), que lleva:
+  - `PROYECTO:` (`email.titulo`), `EJECUCIÓN:` (periodo: inicio del primer lote y fin del último, `fecha_hora` → `27-nov-2026 23:00`) y `OBJETIVO:` (`email.objetivo`);
+  - la leyenda de diseno_funcional §9.5;
+  - el **buscador**: un `<input id="buscar">` y un script (`JS_BUSCADOR`) que, en cada pulsación, oculta las filas cuyo atributo `data-ticker` no empieza por el texto escrito en mayúsculas, y actualiza el contador `N de M empresas`. Con la caja vacía se ven todas;
+  - la tabla de DETALLE (`<table id="detalle">`), con las columnas y colores de diseno_funcional §9.5, ordenada por `diff_last_week` descendente. Va dentro de `<div class="marco">` (`overflow:auto`, `max-height:80vh`), con `white-space:nowrap` en todas las celdas: cada empresa ocupa una línea y, si la ventana es estrecha, aparece la barra horizontal. La cabecera (`position:sticky`) queda fija al desplazarse dentro del marco.
 
   Pesa unos 2–3 MB con todo el universo.
-- **Cuerpo**: el resumen ejecutivo de diseno_funcional §9.6, en HTML y en texto plano. Se guarda también en `email_<fecha>.html`.
+- **Asunto** (`asunto`): `SOLVENCIA - Puntos <n_con_puntos> empresas (<dd-mmm-aaaa>)`, con la fecha del ciclo (`fecha_corta`, meses en español abreviados: `ene`…`dic`).
+- **Cuerpo**: el resumen ejecutivo de diseno_funcional §9.6, en HTML (`cuerpo_html`) y en texto plano (`cuerpo_texto`). Los dos salen de la misma lista de secciones (`secciones_resumen`: `Seccion` con título, texto y `Vineta`s; una viñeta puede llevar una tabla debajo), así que no pueden contar cosas distintas. En texto plano, las filas de las tablas van sangradas y separadas por ` | `. Se guarda también en `email_<fecha>.html`.
 - **Envío** (`modulos/email`): SMTP con STARTTLS y las credenciales del bloque `email` de secretos.yml (las de bolsa). Los destinatarios salen del bloque opcional `finvizanalysis: destinatarios` si existe; si no, de `email.destinatarios`. La estructura MIME es `multipart/mixed` → [`multipart/alternative` (texto, HTML), adjunto `text/html` en base64].
 - **Desactivar el envío**: `email.activar: false`, en `configuracion.yml` o en el bloque `email` de secretos.
 - **Reenvío**: `--solo-email` reenvía el último informe.

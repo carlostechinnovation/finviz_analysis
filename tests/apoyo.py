@@ -21,7 +21,7 @@ def config_prueba(tmp_path, **cambios) -> Config:
         "analisis": {"umbral_puntos": 16, "puntos_maximos": 26.31, "saturacion_diff_pct": 100,
                      "tolerancia_dias": 6, "top_n": 10,
                      "correlacion": {"min_pares": 8, "max_hueco_dias": 10, "alfa_fdr": 0.05}},
-        "email": {"activar": True, "titulo": "finviz_analysis", "subtitulo": "Prueba"},
+        "email": {"activar": True, "titulo": "finviz_analysis", "objetivo": "Prueba"},
     }
     for ruta, valor in cambios.items():
         nodo = datos

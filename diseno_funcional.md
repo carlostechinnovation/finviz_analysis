@@ -444,7 +444,13 @@ Para cada empresa, a partir de su **último dato conocido** (puntos *P* en la fe
 
 ### 9.5. Tabla de detalle (HTML adjunto)
 
-El adjunto lleva el título del proyecto, el subtítulo del análisis, la fecha de la primera y de la última descarga de empresa, y la tabla de detalle, con una fila por empresa:
+El adjunto empieza con tres líneas:
+
+- `PROYECTO:` el nombre del proyecto;
+- `EJECUCIÓN:` el periodo, de la primera a la última descarga de empresa, en formato `dd-mmm-aaaa hh:mm` (p. ej. `de 27-nov-2026 23:00 a 28-nov-2026 04:54`);
+- `OBJETIVO:` "Almacenar puntos de solvencia de todas las empresas de Russell 3000."
+
+Debajo van la leyenda, un buscador y la tabla de detalle, con una fila por empresa:
 
 - `ticker`, con un enlace a la web con esa empresa;
 - `puntos_solvencia` y `fecha` de su último dato;
@@ -456,20 +462,41 @@ Se ordena por `diff_last_week` de mayor a menor, con las celdas vacías al final
 Colores, con escalas secuenciales y divergentes de un solo tono según ColorBrewer [26]:
 
 - **Puntos de 16 o más:** escala de verdes, más intensa cuantos más puntos, del umbral al máximo teórico de 26,31 (§7.1). La escala es fija para que un color signifique lo mismo todas las semanas.
-- **Puntos por debajo de 16:** fondo gris claro y el sufijo `(poco)`, como en la web (§7.6). El umbral es el mismo: 16 exacto ya no es "poco".
+- **Puntos por debajo de 16:** fondo gris claro, sin el sufijo `(poco)` de la web (§7.6). El umbral es el mismo: 16 exacto ya va en verde. El sufijo sobra en la tabla: el propio número dice si está por debajo de 16, así que el color no es la única forma de leer el dato [27], y sin él la columna es más estrecha.
 - **`diff_*`:** rojos si son negativos y verdes si son positivos, más intensos cuanto mayor es |diff|, con saturación en ±100 %. El texto pasa a blanco sobre los fondos oscuros para mantener el contraste [27].
+
+La leyenda, encima de la tabla, dice:
+
+- "Puntos: gris si < 16; escala de verdes >= 16. Máximo teórico: 26,31".
+- "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, 1, 3, 6, 9 y 12 meses. Colores rojo a verde."
+- "Correlación "puntos vs precio": rho de Spearman entre la variación SEMANAL de los puntos y la del precio la SEMANA SIGUIENTE. Requiere tener datos de al menos 8 semanas."
+
+**Buscador por ticker.** Una caja de texto encima de la tabla deja ver solo las empresas cuyo ticker **empieza por** lo escrito, sin distinguir mayúsculas (`AA` muestra AA, AAL, AAPL…). Al lado, un contador dice cuántas se ven ("N de 2565 empresas"). Con la caja vacía se ven todas, que es como se abre el fichero.
+
+**Tabla compacta.** Cada empresa ocupa una sola línea aunque la ventana sea estrecha: las celdas no parten el texto y la tabla va dentro de un marco con barra de desplazamiento horizontal y vertical. La cabecera queda fija al bajar.
 
 ### 9.6. Resumen ejecutivo (cuerpo del email)
 
-- **Ejecución:**
-  - tickers pedidos, con puntos, sin ficha y, si los hay, no procesados (no se llegaron a pedir);
-  - duración total, de la primera a la última descarga;
-  - duración mínima, media, máxima y desviación típica de los lotes de 100;
+**Asunto:** `SOLVENCIA - Puntos <empresas con puntos> empresas (<fecha del ciclo>)`, p. ej. `SOLVENCIA - Puntos 2565 empresas (27-nov-2026)`.
+
+**Cuerpo.** Va en secciones `TÍTULO: texto`, cada una con sus viñetas, y en este orden:
+
+- **`PROYECTO:`** el nombre del proyecto.
+- **`OBJETIVO:`** el mismo texto que el adjunto (§9.5).
+- **`AVISOS:`** solo si hay tickers sin pedir o lotes fallidos.
+- **`EJECUCIÓN:`**
+  - periodo, de la primera a la última descarga, en formato `dd-mmm-aaaa hh:mm`;
+  - duración total, con el número de lotes;
+  - estadísticas de los lotes de 100: duración mínima, media, máxima y desviación típica;
   - número de lotes con bloqueo del proxy.
-- **Puntuaciones de la última ejecución:** mínimo, media, máximo y desviación típica (muestral), y cuántas empresas tienen 16 puntos o más.
-- **Top 10 que más suben y bottom 10 que más bajan entre la última y la penúltima ejecución.** Solo entran las empresas con dato en las dos, ordenadas por la diferencia en puntos, con el % al lado (§9.4).
-- **Correlación entre la subida de la puntuación y la del precio** (§9.7).
-- **Espacio en disco:**
+- **`EMPRESAS:`** `total=` tickers pedidos, cuántos tienen puntos y cuántos no tienen ficha en Finviz; si los hay, cuántos no se llegaron a pedir.
+- **`PUNTUACIONES:`**
+  - remite al HTML adjunto para el detalle;
+  - mínimo, media, máximo y desviación típica (muestral) de la última ejecución;
+  - cuántas empresas tienen 16 puntos o más;
+  - **Top 10 que más suben y Bottom 10 que más bajan** entre la última y la penúltima ejecución, cada uno con su tabla debajo (ticker, puntos antes, puntos ahora, diferencia y %). Solo entran las empresas con dato en las dos, ordenadas por la diferencia en puntos (§9.4). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar".
+- **`CORRELACIÓN "PUNTUACIÓN VS PRECIO":`** el estudio de §9.7.
+- **`ESPACIO EN DISCO:`**
   - la carpeta de datos del proceso (estados, informes y logs);
   - la tabla en MariaDB (datos más índices, según `information_schema`; en InnoDB es una estimación).
 
@@ -559,7 +586,7 @@ Colores, con escalas secuenciales y divergentes de un solo tono según ColorBrew
 
 [26] M. Harrower y C. A. Brewer, "ColorBrewer.org: an online tool for selecting colour schemes for maps", *The Cartographic Journal*, 40(1), 2003, pp. 27-37.
 
-[27] W3C, *Web Content Accessibility Guidelines (WCAG) 2.2*, criterio 1.4.3 "Contrast (Minimum)", recomendación del 5 de octubre de 2023.
+[27] W3C, *Web Content Accessibility Guidelines (WCAG) 2.2*, criterios 1.4.1 "Use of Color" y 1.4.3 "Contrast (Minimum)", recomendación del 5 de octubre de 2023.
 
 [28] G. M. Machado, M. M. Oliveira y L. A. F. Fernandes, "A physiologically-based model for simulation of color vision deficiency", *IEEE Transactions on Visualization and Computer Graphics*, 15(6), 2009, pp. 1291-1298.
 

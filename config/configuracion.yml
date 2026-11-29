@@ -65,4 +65,4 @@ analisis:
 email:
   activar: true
   titulo: finviz_analysis
-  subtitulo: "Evolución semanal de la solvencia — Russell 3000"
+  objetivo: "Almacenar puntos de solvencia de todas las empresas de Russell 3000."
