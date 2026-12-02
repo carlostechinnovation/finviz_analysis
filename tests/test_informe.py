@@ -99,7 +99,7 @@ def test_cuerpo_resumen(tmp_path):
     assert "ESPACIO EN DISCO:\n- Carpeta de datos del proceso: " in texto
     assert "- Tabla en MariaDB (datos + índices, estimación de InnoDB): " in texto
     html = cuerpo_html(r)
-    assert asunto(r) == "SOLVENCIA - Puntos 3 empresas (28-nov-2026)"
+    assert asunto(r) == "SOLVENCIA - EEUU - Puntos 3 empresas (28-nov-2026)"
     assert f"<title>{asunto(r)}</title>" in html and "<p><b>PROYECTO:</b> finviz_analysis</p>" in html
     assert "<li>Top 1 que más suben (de 21-nov-2026 a 28-nov-2026):<table" in html
     assert isinstance(r.detalle, pd.DataFrame) and analisis.COLUMNA_CORRELACION in r.detalle
@@ -117,3 +117,17 @@ def test_resumen_primera_ejecucion(tmp_path):
     assert "- Top 10: Hace falta una segunda ejecución para comparar.\n" in texto
     assert "- Bottom 10: Hace falta una segunda ejecución para comparar.\n" in texto
     assert "- Periodo: de 27-nov-2026 23:00 a 28-nov-2026 04:54\n" in texto
+
+
+def test_asuntos_llevan_el_mercado(tmp_path):
+    """Informe y aviso de fallo dicen el mercado: EEUU si falta email.mercado y el configurado si lo hay (UE)."""
+    import principal
+    from modulos.informe.logica import asunto_error
+    assert principal.mercado(config_prueba(tmp_path)) == "EEUU"
+    config_ue = config_prueba(tmp_path, email__mercado="UE")
+    assert principal.mercado(config_ue) == "UE"
+    assert asunto_error("EEUU") == "SOLVENCIA - EEUU - ERROR en el proceso de solvencia"
+    assert asunto_error("UE") == "SOLVENCIA - UE - ERROR en el proceso de solvencia"
+    r = _resumen(tmp_path)
+    r.mercado = "UE"
+    assert asunto(r) == "SOLVENCIA - UE - Puntos 3 empresas (28-nov-2026)"

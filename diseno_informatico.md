@@ -304,7 +304,7 @@ Schema `finvizanalysis` (`bd.database`; el `mariadb.database` del fichero de sec
   - la tabla de DETALLE (`<table id="detalle">`), con las columnas y colores de diseno_funcional §9.5, ordenada por `diff_last_week` descendente. Va dentro de `<div class="marco">` (`overflow:auto`, `max-height:80vh`), con `white-space:nowrap` en todas las celdas: cada empresa ocupa una línea y, si la ventana es estrecha, aparece la barra horizontal. La cabecera (`position:sticky`) queda fija al desplazarse dentro del marco.
 
   Pesa unos 2–3 MB con todo el universo.
-- **Asunto** (`asunto`): `SOLVENCIA - Puntos <n_con_puntos> empresas (<dd-mmm-aaaa>)`, con la fecha del ciclo (`fecha_corta`, meses en español abreviados: `ene`…`dic`).
+- **Asunto** (`asunto`): `SOLVENCIA - <mercado> - Puntos <n_con_puntos> empresas (<dd-mmm-aaaa>)`, con la fecha del ciclo (`fecha_corta`, meses en español abreviados: `ene`…`dic`). El mercado sale de `email.mercado` (`EEUU`, también por defecto si falta la clave; `UE` en el modo UE), con `principal.mercado`. El aviso de fallo (`principal.avisar_error`) usa `asunto_error`: `SOLVENCIA - <mercado> - ERROR en el proceso de solvencia`. Hasta el 2026-12-02 los asuntos no llevaban el mercado, y el del aviso de fallo era `finviz_analysis - ERROR en el proceso de solvencia`.
 - **Cuerpo**: el resumen ejecutivo de diseno_funcional §9.6, en HTML (`cuerpo_html`) y en texto plano (`cuerpo_texto`). Los dos salen de la misma lista de secciones (`secciones_resumen`: `Seccion` con título, texto y `Vineta`s; una viñeta puede llevar una tabla debajo), así que no pueden contar cosas distintas. En texto plano, las filas de las tablas van sangradas y separadas por ` | `. Se guarda también en `email_<fecha>.html`.
 - **Envío** (`modulos/email`): SMTP con STARTTLS y las credenciales del bloque `email` de secretos.yml (las de bolsa). Los destinatarios salen del bloque opcional `finvizanalysis: destinatarios` si existe; si no, de `email.destinatarios`. La estructura MIME es `multipart/mixed` → [`multipart/alternative` (texto, HTML), adjunto `text/html` en base64].
 - **Desactivar el envío**: `email.activar: false`, en `configuracion.yml` o en el bloque `email` de secretos.
@@ -367,7 +367,7 @@ Los tests de pytest cubren:
 - **`lectura`**: tamaño de lote, esperas, cupo del proxy, repesca y bloqueo.
 - **`ciclo`**: días del ciclo (7) y tope de horas por lanzamiento (22).
 - **`analisis`**: umbral 16, máximo 26,31, saturación de los `diff_*`, tolerancia, top N y parámetros de la correlación.
-- **`email`**: activación, título y subtítulo.
+- **`email`**: activación, mercado del asunto (`mercado: EEUU`, §8), título y objetivo.
 
 ### 10.1. Secretos
 

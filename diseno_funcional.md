@@ -477,7 +477,7 @@ La leyenda, encima de la tabla, dice:
 
 ### 9.6. Resumen ejecutivo (cuerpo del email)
 
-**Asunto:** `SOLVENCIA - Puntos <empresas con puntos> empresas (<fecha del ciclo>)`, p. ej. `SOLVENCIA - Puntos 2565 empresas (27-nov-2026)`.
+**Asunto:** `SOLVENCIA - <mercado> - Puntos <empresas con puntos> empresas (<fecha del ciclo>)`, p. ej. `SOLVENCIA - EEUU - Puntos 2565 empresas (27-nov-2026)`. El mercado (`EEUU`, o `UE` cuando exista el modo UE) dice de qué universo es el informe. Si el proceso falla, el aviso lleva el asunto `SOLVENCIA - <mercado> - ERROR en el proceso de solvencia`.
 
 **Cuerpo.** Va en secciones `TÍTULO: texto`, cada una con sus viñetas, y en este orden:
 

@@ -107,7 +107,13 @@ def construir_resumen(config, repo, estado, universo, alias) -> informe.Resumen:
         tamano_dir=tamano_directorio(config.ruta("dir_base")), tamano_tabla=repo.tamano_bytes(),
         umbral=float(p["umbral_puntos"]), maximo=float(p["puntos_maximos"]),
         saturacion=float(p["saturacion_diff_pct"]), top_n=int(p["top_n"]), url_web=config.get("web.url", ""),
-        avisos=avisos)
+        avisos=avisos, mercado=mercado(config))
+
+
+def mercado(config) -> str:
+    """Mercado del asunto de los emails: email.mercado (EEUU por defecto; UE en el modo UE)."""
+    por_defecto = informe.MERCADO_POR_DEFECTO
+    return str(config.get("email.mercado", por_defecto) or por_defecto).strip()
 
 
 def publicar(config, resumen: informe.Resumen, con_email: bool) -> str:
@@ -126,7 +132,7 @@ def publicar(config, resumen: informe.Resumen, con_email: bool) -> str:
 
 def avisar_error(config, detalle: str) -> None:
     try:
-        enviar(config, "finviz_analysis - ERROR en el proceso de solvencia", detalle,
+        enviar(config, informe.asunto_error(mercado(config)), detalle,
                f"<pre>{escape(detalle)}</pre>")
     except Exception as exc:
         logger.error("Tampoco se pudo enviar el email de error: %s", exc)

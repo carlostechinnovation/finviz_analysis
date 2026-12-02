@@ -119,6 +119,9 @@ def estilo_diff(valor, saturacion: float) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------ resumen
+MERCADO_POR_DEFECTO = "EEUU"   # email.mercado si falta: el proceso de EE. UU. (Russell 3000)
+
+
 @dataclass
 class Resumen:
     """Todo lo que cuenta el informe de una ejecucion."""
@@ -142,6 +145,7 @@ class Resumen:
     top_n: int = 10
     url_web: str = ""
     avisos: list = field(default_factory=list)
+    mercado: str = MERCADO_POR_DEFECTO   # email.mercado: va en el asunto (EEUU o UE)
 
 
 @dataclass
@@ -308,7 +312,13 @@ def cuerpo_texto(r: Resumen) -> str:
 
 
 def asunto(r: Resumen) -> str:
-    return f"SOLVENCIA - Puntos {r.recuento['n_con_puntos']} empresas ({fecha_corta(r.fecha)})"
+    """Asunto del informe: lleva el mercado (EEUU o UE) para que se sepa de que universo es."""
+    return f"SOLVENCIA - {r.mercado} - Puntos {r.recuento['n_con_puntos']} empresas ({fecha_corta(r.fecha)})"
+
+
+def asunto_error(mercado: str) -> str:
+    """Asunto del aviso de fallo, con el mismo prefijo y el mismo mercado que el informe."""
+    return f"SOLVENCIA - {mercado} - ERROR en el proceso de solvencia"
 
 
 def nombre_adjunto(r: Resumen) -> str:

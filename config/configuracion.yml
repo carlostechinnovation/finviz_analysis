@@ -64,5 +64,8 @@ analisis:
 
 email:
   activar: true
+  # Mercado del asunto: "SOLVENCIA - <mercado> - Puntos N empresas (fecha)" y el aviso de fallo.
+  # EEUU aqui; UE en el modo UE (mejora FA-UE de mejoras.json). diseno_informatico.md 8
+  mercado: EEUU
   titulo: finviz_analysis
   objetivo: "Almacenar puntos de solvencia de todas las empresas de Russell 3000."
