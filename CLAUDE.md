@@ -64,3 +64,7 @@ Se siguen las normas globales de documentacion:
   base de datos, instalacion, planificacion y tests.
 
 No se crean otros ficheros `.md` explicativos ademas de estos tres.
+
+- `mejoras.json` — mejoras implementadas, pendientes y descartadas, con su
+  motivo, coste e impacto estimados (mismo formato que el de bolsa). Ahi esta
+  el modo UE (`?mercado=ue`, mejoras FA-UE*), aun sin implementar.

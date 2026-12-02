@@ -1,0 +1,164 @@
+{
+  "proyecto": "finviz_analysis",
+  "actualizado": "2026-12-02",
+  "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
+  "leyenda": {
+    "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
+    "estado": "pendiente, implementada o descartada (las descartadas se conservan con su motivo para no volver a discutirlas).",
+    "impacto_estimado": "Estimaciones aproximadas, no medidas. cobertura = empresas con puntos; peticiones_proxy = carga sobre r.jina.ai (cupo de 20 por minuto y por IP); tiempo_calculo = duración del ciclo semanal; almacenamiento = disco y MariaDB.",
+    "linea_base": "EE. UU.: ciclo semanal de unas 2.580 empresas del Russell 3000, unas 6 h (27-nov-2026: 2.565 con puntos, 5 h 54 min, 0 bloqueos); de 2 a 4 peticiones al proxy por empresa (ficha de Finviz y SEC EDGAR)."
+  },
+  "mejoras": [
+    {
+      "id": "FA-UE",
+      "titulo": "Modo UE: la misma web y el mismo proceso semanal para las empresas del DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX",
+      "tipo": "capacidad",
+      "estado": "pendiente",
+      "fecha_estado": "2026-12-02",
+      "descripcion": "Finviz solo cubre acciones de EE. UU., así que la ficha de cada empresa europea se construye con datos de Yahoo y se le aplica la misma puntuación de solvencia. Decisiones de Carlos del 2026-12-02: (1) MISMO REPOSITORIO, no un finviz_analysis_ue aparte, para no duplicar docs/logica.js (filtros, pesos, tramos, dilución, orden, sectores y cola del proxy) ni los módulos de Python del proceso semanal. (2) WEB ESTÁTICA con datos de Yahoo pedidos desde el navegador a través de r.jina.ai, como hoy con Finviz: no se publica ni se redistribuye ningún dato. (3) UNIVERSO: los 6 índices de BOLSA UE (unas 190 empresas, el mismo permanentes/indices_ue.csv que bolsa, fuera de git como el del Russell 3000). (4) CICLO SEMANAL, como en EE. UU. (5) MISMOS PESOS, TRAMOS Y UMBRAL DE 16 PUNTOS en la v1, con revisión tras unos 8 ciclos (FA-UE-CALIBRACION). (6) RATIOS DE YAHOO cuando ya los publica calculados; solo se calculan los que faltan. (7) EMAIL «SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)».",
+      "web": "Parámetro ?mercado=ue (por defecto, eeuu: la web de EE. UU. no cambia). Interfaz de fuente de fichas con dos implementaciones y una factoría por mercado: FuenteFinviz (lo actual: ficha de Finviz + SEC EDGAR) y FuenteYahooUE. Las dos devuelven los datos con las MISMAS etiquetas que la ficha de Finviz (P/E, Debt/Eq, LT Debt/Eq, Book/sh, Price...), así que evaluaFiltro, puntosEmpresa, la escala de color, el orden y las marcas data-* (interfaz pública que leen bolsa y el proceso semanal) no cambian. Tickers con el sufijo de Yahoo (SAP.DE, ITX.MC, ENEL.MI...). El enlace de cada columna va a la ficha de Yahoo. logica.js y app.js siguen en ASCII puro.",
+      "peticiones_por_empresa": "3, todas comprobadas el 2026-12-02 a través de r.jina.ai con SAP.DE y OMV.VI (HTTP 200, cabeceras CORS abiertas, x-ratelimit-limit 20 por minuto): (a) gráfico query1.finance.yahoo.com/v8/finance/chart/<T>?range=5y&interval=1d&events=div,split (JSON: velas, precio y splits); (b) query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/<T>?type=... (JSON: balance, resultados y acciones en circulación por trimestre y por año); (c) la página finance.yahoo.com/quote/<T>/key-statistics/ (Market Cap, P/E, Forward P/E, P/S, EV/Revenue, Operating Margin, Total Debt/Equity, Current Ratio, Book Value Per Share, Gross Profit, % Held by Institutions, Float). En EE. UU. son de 2 a 4.",
+      "filtros_solventes": "De los 21 filtros del screener solventes, 20 tienen dato en la UE. De estadísticas clave de Yahoo: Market Cap (en euros), P/E, Forward P/E, P/S, EV/Sales, Oper. Margin, Current Ratio, Debt/Eq (Yahoo lo da en %, se divide entre 100), Inst Own y Shs Float; Book/sh para detectar el patrimonio negativo. Calculados: LT Debt/Eq (Long Term Debt And Capital Lease Obligation / Stockholders Equity del último balance), Gross Margin (Gross Profit / Revenue TTM), y con las velas, Rel Volume, ATR (14), RSI (14), SMA20, 52W Low, Perf Half Y y Perf 3Y (mismas definiciones que Finviz). EPS Y/Y TTM: Yahoo solo da 5 trimestres (comprobado), y el TTM interanual necesita 8; la v1 usa «Quarterly Earnings Growth (yoy)» de Yahoo y lo marca como aproximación. Sin dato: Short Float (en Europa no se publica; N/A vale 0 en su fila, así que el máximo teórico baja de 26,31 a 25,01).",
+      "dilucion": "Sustituto de SEC EDGAR: Ordinary Shares Number de fundamentals-timeseries (la misma petición b), comparando el último dato con el de hace unos 12 meses (trimestral si existe; si no, anual), con el mismo umbral del 20 % y el mismo −99. Los splits del gráfico (petición a) se usan para ajustar la cifra antigua y no repetir el falso positivo de IESC. Sin datos suficientes: (SIN DATOS: ver a mano), como hoy. Las emisiones de acciones predicen peores rentabilidades también fuera de EE. UU. (McLean, Pontiff y Watanabe, 2009).",
+      "sectores": "Los sectores de Yahoo son prácticamente los de Finviz (salvo «Financial Services» → «Financial»): tabla de traducción y el mismo filtro «Excluir sectores». Para ahorrar una petición por empresa, el sector sale de un CSV estático en docs/ generado desde el universo; un ticker fuera del universo sale como (desconocido), sin ocultarse.",
+      "proceso_semanal": "El mismo principal.py con --config config/configuracion_ue.yml (la opción --config ya existe): universo permanentes/indices_ue.csv; web.url con ?mercado=ue; tabla propia (propuesta: finvizanalysis.solvencia_ue, mismas columnas); carpeta de datos y logs propios (propuesta: C:\\finvizanalysis\\ue\\, con finvizanalysis_ue.log y finvizanalysis_ue_lanzamiento.log), porque la reanudación del ciclo se decide con las líneas CICLO y TICKER de su log y los dos mercados no deben mezclarlas. Asunto del email: «SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)»; el objetivo del adjunto dice los 6 índices en vez del Russell 3000.",
+      "planificacion": "Tarea FinvizAnalysis_Solvencia_UE_Diaria, lanzamiento diario con ciclo semanal (misma lógica de ciclo.dias = 7). Propuesta: 19:00 (hora de Madrid), tras el cierre de las seis bolsas (17:30) y lejos del ciclo de EE. UU. (23:00), con ciclo.duracion_max_horas = 3 para que los dos nunca coincidan en el cupo de r.jina.ai, que es por IP. Se añade al mapa de integración de bolsa (/integracion-proyectos).",
+      "tests": "node --test: FuenteYahooUE con respuestas de Yahoo guardadas como fixtures (gráfico, timeseries y estadísticas clave), cálculo de LT Debt/Eq, Gross Margin, técnicos y dilución con split; los 21 filtros con una ficha UE; ?mercado=ue sin romper EE. UU. pytest: configuracion_ue.yml, universo UE y tabla propia. Ningún test sale a Internet.",
+      "documentacion": "diseno_funcional.md: nueva sección para el modo UE (fuentes, filtros, dilución, NIIF 16 y limitaciones) con referencias; diseno_informatico.md: fuente UE, configuración, tabla y planificación; README: una línea. Sin .md nuevos.",
+      "riesgos": "Endpoints no oficiales de Yahoo: pueden cambiar de formato o bloquearse (bolsa ya depende de Yahoo para las velas). El dominio de Yahoo en r.jina.ai puede sufrir un bloqueo anónimo de unos 15 min, como Finviz (AbuseAlleviationError). La página de estadísticas clave trae varias columnas por fila (histórico): hay que leer solo la actual. En bancos y aseguradoras Yahoo no da activo ni pasivo corriente (comprobado con SAN.MC): Current Ratio sale N/A (−1), igual que en EE. UU.",
+      "dependencias": "permanentes/indices_ue.csv de BOLSA UE (fase 0 de su plan); si aún no existe, se puede generar antes solo el universo.",
+      "fundamento": "Fama y French (2012) y Rouwenhorst (1998): las regularidades de las acciones de EE. UU. también aparecen en Europa; Altman (1968) y Beaver (1966): apalancamiento y liquidez predicen la insolvencia sea cual sea el mercado; McLean, Pontiff y Watanabe (2009): la emisión de acciones predice peores rentabilidades en 41 países; Dawes (1979): los pesos de criterio experto se pueden trasladar sin reestimarlos.",
+      "coste_implantacion": "5-7 días (web UE 3-4, proceso y configuración 1-2, documentación y tests 1)",
+      "impacto_estimado": {
+        "cobertura": "+ unas 190 empresas europeas (las de EE. UU. no cambian)",
+        "peticiones_proxy": "unas 570 por ciclo semanal UE (3 por empresa)",
+        "tiempo_calculo": "unos 35 min por ciclo UE (570 / 18 por minuto, más repescas)",
+        "almacenamiento": "≈ 10.000 filas al año en MariaDB (190 × 52); pocos MB"
+      }
+    },
+    {
+      "id": "FA-UE-CALIBRACION",
+      "titulo": "Revisar pesos, tramos y umbral de 16 puntos en la UE tras unos 8 ciclos",
+      "tipo": "rigor",
+      "estado": "pendiente",
+      "fecha_estado": "2026-12-02",
+      "descripcion": "La v1 usa en la UE los mismos pesos y el mismo umbral que en EE. UU. (decisión del 2026-12-02). Tras unos 8 ciclos se compara la distribución de puntos UE con la de EE. UU. y se revisa: (a) la NIIF 16 lleva los arrendamientos a la deuda financiera, así que Debt/Eq y LT Debt/Eq salen más altos en distribución, aerolíneas y telecomunicaciones; (b) sin Short Float el máximo teórico es 25,01 y no 26,31 (16 puntos equivalen a unos 15,2 en proporción); (c) Market Cap y ATR se leen en euros con umbrales pensados en dólares; (d) muchas empresas publican cuentas cada semestre (Directiva 2013/50/UE), así que sus ratios cambian con menos frecuencia. Cualquier cambio se aplica solo con ?mercado=ue y se anota la fecha, porque rompe la comparabilidad de la serie.",
+      "como_medir": "Percentiles de puntos y de cada ratio de solvencia por sector, UE frente a EE. UU.; proporción de empresas con 16 puntos o más; y, cuando exista, la rentabilidad a posteriori de las compras de 16 puntos o más que medirá bolsa (BOLSA-UE-FINVIZ en bolsa/mejoras.json).",
+      "fundamento": "IASB (2016), NIIF 16 Arrendamientos; Directiva 2013/50/UE; Dawes (1979).",
+      "coste_implantacion": "0,5-1 día de análisis",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "0",
+        "almacenamiento": "0"
+      }
+    },
+    {
+      "id": "FA-UE-CONTRATO-RATIOS",
+      "titulo": "Casos de prueba comunes entre la ficha UE de la web (JS) y ratios_ue.py de bolsa (Python)",
+      "tipo": "rigor",
+      "estado": "pendiente",
+      "fecha_estado": "2026-12-02",
+      "descripcion": "Los ratios que Yahoo no da calculados (LT Debt/Eq, Gross Margin, técnicos, dilución) se calcularán en dos lenguajes: en la web (JS) y en ratios_ue.py de BOLSA UE (Python). Para que no diverjan, un mismo juego de fixtures (respuestas de Yahoo guardadas) con los resultados esperados, que pasan los tests de los dos proyectos. Si un resultado cambia en uno, el test del otro falla hasta alinearlos. Se reduce al mínimo el código duplicado porque los demás ratios se toman ya calculados de Yahoo.",
+      "fundamento": "Parnas (1972): la interfaz entre módulos es el contrato que hay que vigilar.",
+      "coste_implantacion": "0,5 días",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "0",
+        "almacenamiento": "unos KB de fixtures"
+      }
+    },
+    {
+      "id": "FA-UE-CORTOS",
+      "titulo": "Short Float UE con las posiciones cortas netas publicadas por los supervisores (fase 2)",
+      "tipo": "capacidad",
+      "estado": "pendiente",
+      "fecha_estado": "2026-12-02",
+      "descripcion": "El Reglamento (UE) n.º 236/2012 obliga a publicar las posiciones cortas netas desde el 0,5 % del capital. Su suma es una cota inferior del short float, publicada por seis supervisores (BaFin, AMF, CNMV, CONSOB, AFM y FMA) con formatos distintos. Encaja con la fase 2 de BOLSA UE, que necesita la misma fuente: conviene descargarla una sola vez (en bolsa) y que la web la lea de un fichero estático o de la propia fuente. Mientras no exista, Short Float es N/A y vale 0.",
+      "fundamento": "Boehmer, Jones y Zhang (2008); Jones, Reed y Waller (2016); Dechow et al. (2001).",
+      "coste_implantacion": "2-3 días (6 formatos nacionales)",
+      "impacto_estimado": {
+        "cobertura": "+ 1 filtro de 21 en la UE (hasta ±1,3 puntos)",
+        "peticiones_proxy": "+ 0-6 por ciclo, según dónde se descargue",
+        "tiempo_calculo": "+ minutos",
+        "almacenamiento": "pocos MB"
+      }
+    },
+    {
+      "id": "FA-UE-REPO-NUEVO",
+      "titulo": "Proyecto y repositorio aparte finviz_analysis_ue",
+      "tipo": "capacidad",
+      "estado": "descartada",
+      "fecha_estado": "2026-12-02",
+      "descripcion": "Descartado por Carlos el 2026-12-02 en favor del modo UE en este repositorio (FA-UE). Habría copiado docs/logica.js, app.js y los módulos del proceso semanal: cada corrección se tendría que hacer dos veces. También se descartó la variante de repositorio nuevo que carga logica.js desde la web publicada de finviz_analysis, por el acoplamiento de versiones entre dos repositorios.",
+      "coste_implantacion": "—",
+      "impacto_estimado": {
+        "cobertura": "igual que FA-UE",
+        "peticiones_proxy": "igual que FA-UE",
+        "tiempo_calculo": "igual que FA-UE",
+        "almacenamiento": "igual que FA-UE"
+      }
+    },
+    {
+      "id": "FA-UE-JSON-BOLSA",
+      "titulo": "Fichas UE generadas por bolsa y publicadas en el repositorio",
+      "tipo": "capacidad",
+      "estado": "descartada",
+      "fecha_estado": "2026-12-02",
+      "descripcion": "Descartado el 2026-12-02: ratios_ue.py de bolsa habría escrito cada día las fichas en un JSON dentro de docs/. Habría una sola implementación de las fórmulas, pero se redistribuirían públicamente datos de Yahoo y el servidor necesitaría hacer git push automático. También se descartó la variante solo en Python, sin web UE, porque obligaba a portar la puntuación de logica.js a Python.",
+      "coste_implantacion": "—",
+      "impacto_estimado": {
+        "cobertura": "igual que FA-UE",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "menor",
+        "almacenamiento": "un JSON diario en el repositorio público"
+      }
+    },
+    {
+      "id": "FA-UE-UNIVERSO-AMPLIO",
+      "titulo": "Universo UE más amplio (índices de mediana capitalización o STOXX Europe 600)",
+      "tipo": "capacidad",
+      "estado": "descartada",
+      "fecha_estado": "2026-12-02",
+      "descripcion": "Descartado para la v1 el 2026-12-02: se usan los 6 índices de BOLSA UE para que las dos series se puedan cruzar. Añadir MDAX, SBF 120 y similares (unas 600-700 empresas en euros) multiplicaría por tres la duración y los huecos de Yahoo en las pequeñas. El STOXX Europe 600 metería otras divisas (GBP, CHF, SEK...) con umbrales en dólares por convertir. Se puede reabrir si la v1 funciona bien.",
+      "coste_implantacion": "—",
+      "impacto_estimado": {
+        "cobertura": "+ 400-500 empresas",
+        "peticiones_proxy": "× 3",
+        "tiempo_calculo": "unas 2 h por ciclo",
+        "almacenamiento": "× 3"
+      }
+    },
+    {
+      "id": "FA-UE-DIARIO",
+      "titulo": "Ciclo UE diario en vez de semanal",
+      "tipo": "diagnóstico",
+      "estado": "descartada",
+      "fecha_estado": "2026-12-02",
+      "descripcion": "Descartado el 2026-12-02: con unas 190 empresas cabría a diario, pero las cuentas cambian como mucho cada trimestre (cada semestre en muchas europeas). Un ciclo diario añadiría sobre todo el ruido de los criterios técnicos y del precio, y obligaría a redefinir los diff_* y la correlación, que son semanales. Se mantiene el ciclo semanal de EE. UU.",
+      "coste_implantacion": "—",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "× 5",
+        "tiempo_calculo": "unos 35 min al día",
+        "almacenamiento": "× 5"
+      }
+    }
+  ],
+  "referencias": [
+    "Altman, E. I. (1968). Financial ratios, discriminant analysis and the prediction of corporate bankruptcy. The Journal of Finance, 23(4), 589-609.",
+    "Beaver, W. H. (1966). Financial ratios as predictors of failure. Journal of Accounting Research, 4, 71-111.",
+    "Boehmer, E., Jones, C. M. y Zhang, X. (2008). Which shorts are informed? The Journal of Finance, 63(2), 491-527.",
+    "Dawes, R. M. (1979). The robust beauty of improper linear models in decision making. American Psychologist, 34(7), 571-582.",
+    "Dechow, P. M., Hutton, A. P., Meulbroek, L. y Sloan, R. G. (2001). Short-sellers, fundamental analysis, and stock returns. Journal of Financial Economics, 61(1), 77-106.",
+    "Directiva 2013/50/UE del Parlamento Europeo y del Consejo, de 22 de octubre de 2013 (suprime la obligación de información financiera trimestral).",
+    "Fama, E. F. y French, K. R. (2012). Size, value, and momentum in international stock returns. Journal of Financial Economics, 105(3), 457-472.",
+    "IASB (2016). NIIF 16 Arrendamientos. International Accounting Standards Board.",
+    "Jones, C. M., Reed, A. V. y Waller, W. (2016). Revealing shorts: an examination of large short position disclosures. The Review of Financial Studies, 29(12), 3278-3320.",
+    "McLean, R. D., Pontiff, J. y Watanabe, A. (2009). Share issuance and cross-sectional returns: international evidence. Journal of Financial Economics, 94(1), 1-17.",
+    "Parnas, D. L. (1972). On the criteria to be used in decomposing systems into modules. Communications of the ACM, 15(12), 1053-1058.",
+    "Reglamento (UE) n.º 236/2012 del Parlamento Europeo y del Consejo, de 14 de marzo de 2012, sobre las ventas en corto y determinados aspectos de las permutas de cobertura por impago.",
+    "Rouwenhorst, K. G. (1998). International momentum strategies. The Journal of Finance, 53(1), 267-284."
+  ]
+}
