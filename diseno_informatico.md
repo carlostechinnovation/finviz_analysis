@@ -79,7 +79,8 @@ modulos/
 ├── analisis/                    diff_*, estadisticas, top/bottom y correlaciones
 ├── informe/                     adjunto HTML y cuerpo del email
 ├── email/                       envio SMTP
-└── espacio/                     tamano en disco
+├── espacio/                     tamano en disco
+└── entorno/                     progreso de actualizar_entorno.py (pasos, latido, solver libmamba), §9
 sql/crear_solvencia.sql          schema y tabla (§7)
 planificacion/                   envoltorio de Task Scheduler y comando schtasks (§11)
 permanentes/                     universo (russell3000_bruto.csv, fuera de git)
@@ -335,6 +336,13 @@ ejecutar.bat
 2. Instala Chromium de Playwright dentro del entorno.
 3. Comprueba que se importa cada dependencia y que Chromium arranca.
 4. Guarda la ruta del Python en `config/python_exe.txt` (no versionado), que es lo que lee `_python_env.bat`.
+
+Progreso visible (`modulos/entorno/progreso.py`, el mismo fichero que `soporte/entorno/progreso.py` de bolsa; `tests/test_entorno_progreso.py` comprueba que coinciden). Con el solver `classic`, "Solving environment" estaba muchos minutos sin escribir nada y parecía colgado. Por eso:
+
+- conda se lanza con `--solver libmamba` si lo ofrece, sin tocar su configuración global. `--solver classic` vuelve al anterior.
+- Los pasos van numerados y con su duración, y al final sale un resumen.
+- Mientras conda o `playwright install` trabajan, cada 30 s sale una línea con la hora y lo que lleva.
+- `--detalle` añade el registro de conda (`-v`).
 
 Conda solo resuelve `python` y `pip`; el resto llega por pip. Resolver más paquetes con conda agotaba la memoria del equipo de desarrollo.
 

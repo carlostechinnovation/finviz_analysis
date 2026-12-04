@@ -9,15 +9,24 @@ Crea o actualiza el entorno conda 'finvizanalysis' del proceso semanal
   4. guarda la ruta del Python del entorno en config/python_exe.txt, que lee
      _python_env.bat.
 
+Progreso (modulos/entorno/progreso.py, el mismo fichero que en bolsa): pasos
+numerados con su duracion, una linea cada 30 s mientras conda o pip trabajan
+(con el solver classic, 'Solving environment' estaba muchos minutos sin
+escribir nada) y el solver libmamba si esta instalado.
+
 Termina con codigo 1 si algo falla. Se ejecuta con el Python 'base' de conda:
 
-    python actualizar_entorno.py
+    python actualizar_entorno.py                   # crea o actualiza
+    python actualizar_entorno.py --detalle         # ademas, registro de conda (-v)
+    python actualizar_entorno.py --solver classic  # sin libmamba
 """
+import argparse
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from modulos.entorno.progreso import Pasos, avisar, ejecutar, opciones_conda, solver_elegido
 from modulos.lector.navegador import variables_de_entorno
 
 NOMBRE_ENV = "finvizanalysis"
@@ -55,28 +64,55 @@ def python_del_entorno(conda: str) -> Path | None:
     return None
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=f"Crea o actualiza el entorno conda {NOMBRE_ENV}")
+    parser.add_argument("--detalle", action="store_true", help="registro detallado de conda (-v)")
+    parser.add_argument("--solver", choices=["libmamba", "classic"],
+                        help="solver de conda (por defecto libmamba si esta instalado)")
+    args = parser.parse_args(argv)
+
+    pasos = Pasos(4)
+    pasos.empezar("localizar conda y el entorno")
     conda = buscar_conda()
     python = python_del_entorno(conda)
     orden = "update" if python else "create"
-    print(f"[entorno] conda env {orden} -f {ENTORNO_YML.name} ...")
-    if subprocess.run([conda, "env", orden, "-f", str(ENTORNO_YML)]).returncode != 0:
+    solver, motivo = solver_elegido(conda, args.solver)
+    avisar(f"conda  : {conda}")
+    avisar(f"Solver : {solver or 'el de la configuracion de conda'} ({motivo})")
+    avisar(f"Entorno: {python.parent if python else 'no existe todavia: se crea'}")
+
+    pasos.empezar(f"conda env {orden} {NOMBRE_ENV} (resolver, descargar e instalar)")
+    avisar("'Solving environment' y la seccion pip pueden estar un rato sin escribir nada;\n"
+           "  cada 30 s sale una linea con lo que lleva.")
+    if ejecutar([conda, "env", orden, "-f", str(ENTORNO_YML), *opciones_conda(solver, args.detalle)],
+                f"conda env {orden}") != 0:
         print("[entorno] AVISO: conda devolvio error; se comprueba igualmente el resultado")
     python = python_del_entorno(conda)
     if python is None:
         print(f"[entorno] ERROR: no existe el entorno '{NOMBRE_ENV}' tras conda env {orden}")
+        pasos.resumen()
         return 1
 
     entorno = variables_de_entorno()
-    print("[entorno] Instalando Chromium de Playwright dentro del entorno ...")
-    subprocess.run([str(python), "-m", "playwright", "install", "chromium"], env=entorno)
+    pasos.empezar("Chromium de Playwright dentro del entorno")
+    ejecutar([str(python), "-m", "playwright", "install", "chromium"], "playwright install chromium",
+             env=entorno)
 
-    fallos = [m for m in MODULOS
-              if subprocess.run([str(python), "-c", f"import {m}"], capture_output=True).returncode != 0]
-    if subprocess.run([str(python), "-c", PRUEBA_CHROMIUM], env=entorno, capture_output=True).returncode != 0:
+    pasos.empezar("comprobar que cada dependencia se importa y que Chromium arranca")
+    fallos = []
+    for m in MODULOS:
+        ok = subprocess.run([str(python), "-c", f"import {m}"], capture_output=True).returncode == 0
+        print(f"[entorno]   import {m}: {'OK' if ok else 'FALLA'}", flush=True)
+        if not ok:
+            fallos.append(m)
+    arranca = subprocess.run([str(python), "-c", PRUEBA_CHROMIUM], env=entorno,
+                             capture_output=True).returncode == 0
+    print(f"[entorno]   Chromium arranca: {'OK' if arranca else 'FALLA'}", flush=True)
+    if not arranca:
         fallos.append("Chromium (no arranca)")
     FICHERO_PYTHON.parent.mkdir(exist_ok=True)
     FICHERO_PYTHON.write_text(str(python), encoding="utf-8")
+    pasos.resumen()
     if fallos:
         print("[entorno] ERROR: fallan " + ", ".join(fallos))
         return 1
