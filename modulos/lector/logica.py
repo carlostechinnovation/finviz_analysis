@@ -85,8 +85,14 @@ def interpretar_celdas(celdas: list) -> dict:
 
 
 def url_lote(base: str, tickers: list[str]) -> str:
-    """URL de la web con el lote precargado (la comparacion arranca sola)."""
-    return base + ("&" if "?" in base else "?") + "tickers=" + quote(",".join(tickers), safe=",-.")
+    """
+    URL de la web con el lote precargado (la comparacion arranca sola). Lleva
+    sin_cache para que la web no reutilice datos de su cache local
+    (localStorage, hasta 20 min): el proceso semanal siempre lee datos recien
+    descargados, aunque el navegador conservara una cache de otra ejecucion.
+    """
+    return (base + ("&" if "?" in base else "?") + "sin_cache=1&tickers="
+            + quote(",".join(tickers), safe=",-."))
 
 
 def timeout_lote_min(n_tickers: int, p: dict) -> float:

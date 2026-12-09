@@ -15,6 +15,10 @@
    logica.js) se precargan marcadas esas casillas de "Excluir sectores": las
    empresas de esos sectores no salen en la tabla.
 
+   La ficha y la dilucion de cada empresa se guardan en localStorage y se
+   reutilizan durante CACHE_TTL_MS (20 min) sin volver a pedirlas al proxy;
+   ?sin_cache obliga a descargarlo todo (ver seccion 8 de logica.js).
+
    La logica pura (filtros, parseo, calculo de dilucion) vive en logica.js,
    cargado antes que este fichero, para poder testearla con Node sin DOM.
    Aqui solo queda el DOM, la red (fetch a los proxies) y la orquestacion.
@@ -96,6 +100,60 @@ const MIN_CAMPOS_VALIDOS = 8;
 function logMsg(msg) {
     log.textContent += "[" + new Date().toLocaleTimeString() + "] " + msg + "\n";
     log.scrollTop = log.scrollHeight;
+}
+
+/* -------------------------------------------------------------------------
+   CACHE LOCAL (logica.js, seccion 8)
+   Ficha de Finviz y dilucion de SEC EDGAR de cada empresa, en localStorage,
+   durante CACHE_TTL_MS. Con ?sin_cache no se lee (se descarga todo), pero lo
+   descargado se guarda igualmente. Si el navegador no deja usar localStorage
+   (modo privado estricto, almacen lleno...), la web descarga todo como antes.
+   ------------------------------------------------------------------------- */
+let almacenLocal = null;
+try { almacenLocal = window.localStorage; } catch (e) { almacenLocal = null; }
+const cacheLocal = creaCache(almacenLocal, CACHE_TTL_MS);
+const leerCache = !pideSinCache(parametrosURL);
+cacheLocal.purga();
+
+const NOMBRE_DATO_CACHE = {};
+NOMBRE_DATO_CACHE[CACHE_FICHA] = "ficha de Finviz";
+NOMBRE_DATO_CACHE[CACHE_DILUCION] = "dilucion de SEC EDGAR";
+
+/**
+ * Dato vigente de la cache para un ticker, o null (o siempre null con ?sin_cache).
+ * @param {string} tipo CACHE_FICHA o CACHE_DILUCION.
+ * @param {string} ticker Ticker de la empresa.
+ * @returns {{valor:*, guardadoMs:number}|null} Dato guardado.
+ */
+function leeDeCache(tipo, ticker) {
+    return leerCache ? cacheLocal.lee(claveCache(tipo, ticker)) : null;
+}
+
+/**
+ * Devuelve el dato de la cache si esta vigente (y lo anota en el log, con la
+ * hora a la que se descargo); si no, lo descarga y, si es bueno, lo guarda.
+ * Los fallos (null) no se guardan: se vuelven a pedir la proxima vez.
+ * @param {string} tipo CACHE_FICHA o CACHE_DILUCION.
+ * @param {string} ticker Ticker de la empresa.
+ * @param {function(string):Promise<*>} descarga descargaDatos o compruebaDilucion.
+ * @returns {Promise<*>} El dato, o null si no hubo manera.
+ */
+async function conCache(tipo, ticker, descarga) {
+    const guardado = leeDeCache(tipo, ticker);
+    if (guardado) {
+        const minutos = minutosDesde(guardado.guardadoMs, Date.now());
+        logMsg("  [" + ticker + "] [CACHE] " + NOMBRE_DATO_CACHE[tipo] + " descargada a las " +
+               horaLocal(guardado.guardadoMs) + " (" +
+               (minutos < 1 ? "hace menos de 1 min" : "hace " + minutos + " min") +
+               "); no se vuelve a pedir.");
+        return guardado.valor;
+    }
+    const valor = await descarga(ticker);
+    if (valor && cacheLocal.disponible() && !cacheLocal.guarda(claveCache(tipo, ticker), valor)) {
+        logMsg("  [" + ticker + "] no se pudo guardar la " + NOMBRE_DATO_CACHE[tipo] +
+               " en la cache local (almacen lleno o bloqueado).");
+    }
+    return valor;
 }
 
 /* -------------------------------------------------------------------------
@@ -899,27 +957,43 @@ function anunciaComparacion(tickers, filtros) {
     logMsg("Comparando " + tickers.join(", ") + " contra: " +
            screenerSelect.options[screenerSelect.selectedIndex].textContent);
     logMsg("Filtros del screener (" + filtros.length + "): " + filtros.join(", "));
-    // Cada ticker cuesta 1 peticion a Finviz y de 1 a 3 a SEC EDGAR, mas una
-    // unica para el mapeo ticker->CIK. Las de Finviz van primero en la cola.
-    logMsg("Tiempo estimado: entre " + minutosEstimados(2 * tickers.length + 1) + " y " +
-           minutosEstimados(4 * tickers.length + 1) + " minuto(s) (limite del proxy: " +
+    const fichasEnCache = tickers.filter(t => leeDeCache(CACHE_FICHA, t)).length;
+    const dilucionesEnCache = tickers.filter(t => leeDeCache(CACHE_DILUCION, t)).length;
+    if (!cacheLocal.disponible()) {
+        logMsg("Cache local: el navegador no deja usar localStorage; se descarga todo.");
+    } else if (!leerCache) {
+        logMsg("Cache local: no se lee (?" + PARAM_SIN_CACHE + " en la URL); se descarga todo y se guarda.");
+    } else {
+        logMsg("Cache local (menos de " + (CACHE_TTL_MS / 60000) + " min): " + fichasEnCache +
+               " ficha(s) de Finviz y " + dilucionesEnCache + " dilucion(es) de SEC EDGAR de " +
+               tickers.length + " ticker(s); no se vuelven a pedir.");
+    }
+    // Las peticiones de Finviz van primero en la cola (peticionesEstimadas, logica.js).
+    const p = peticionesEstimadas(tickers.length - fichasEnCache, tickers.length - dilucionesEnCache);
+    if (p.max === 0) {
+        logMsg("Todo esta en la cache local: no hace falta descargar nada.");
+        return;
+    }
+    logMsg("Tiempo estimado: entre " + minutosEstimados(p.min) + " y " +
+           minutosEstimados(p.max) + " minuto(s) (limite del proxy: " +
            PROXY_MAX_POR_MINUTO + " peticiones/minuto). Las fichas de Finviz van primero.");
 }
 
 /**
- * Descarga ficha y dilucion de un ticker, repintando al llegar cada una.
+ * Ficha y dilucion de un ticker (de la cache local o descargadas),
+ * repintando al llegar cada una.
  * @param {string} ticker Ticker de la empresa.
  * @param {Object} resultadosPorTicker Donde se guardan los resultados.
  * @returns {Promise<void>}
  */
 function descargaTicker(ticker, resultadosPorTicker) {
     return Promise.all([
-        descargaDatos(ticker).then(r => {
+        conCache(CACHE_FICHA, ticker, descargaDatos).then(r => {
             resultadosPorTicker[ticker].datos = r ? r.datos : null;
             resultadosPorTicker[ticker].sector = r ? r.sector : null;
             repinta();
         }),
-        compruebaDilucion(ticker).then(d => {
+        conCache(CACHE_DILUCION, ticker, compruebaDilucion).then(d => {
             resultadosPorTicker[ticker].dilucion = d;
             repinta();
         })

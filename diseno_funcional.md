@@ -39,6 +39,7 @@ Debajo de la tabla, un log con el detalle de cada descarga.
 - **Dilución**: comparando `BFRI` debe salir la fila de dilución en rojo (ver [§6.1](#61-caso-real-verificado-bfri)), y comparando una empresa estable (p. ej. `AAPL`) esa celda debe salir en verde con su porcentaje.
 - **Orden**: comparando varias empresas y pulsando **Orden por filtros cumplidos**, las columnas deben quedar de más a menos puntos, cualquier empresa con alerta de dilución al final, y la fila "Orden entrada" debe seguir mostrando la posición original de cada una.
 - **Exclusión de sectores**: abriendo `?tickers=AAPL,XOM&excluir_sectores=energy` solo debe salir la columna de `AAPL` (Technology), y el log debe decir que `XOM` (Energy) se ha ocultado. Desmarcando "Energy", `XOM` debe volver a aparecer sin nuevas descargas.
+- **Caché de 20 minutos**: abriendo `?tickers=AAPL` dos veces seguidas, la segunda tabla debe salir al momento, igual que la primera, y el log debe decir `[AAPL] [CACHE] ficha de Finviz descargada a las …`. Con `?tickers=AAPL&sin_cache=1` el log debe decir que no se lee la caché y la ficha debe volver a descargarse.
 
 ## 4. Análisis del screener predefinido: `solventes`
 
@@ -375,8 +376,13 @@ Por ejemplo, en LT Debt/Eq (umbral 1, "incumple mucho" por encima de 2), un valo
 
 - **El significado de los códigos de filtro de Finviz no está documentado públicamente.** Se han verificado empíricamente comparando el número de resultados del screener con y sin cada filtro. Así se detectó y corrigió el mapeo de `ta_highlow52w_a5h`, que significa *"5 % o más **por encima del mínimo** de 52 semanas"* y no *"cerca del máximo"* como se interpretaba antes.
 - **Solo se soportan los 21 filtros documentados en §4.1.** Un screener con otros códigos mostrará esas filas como `N/A`.
-- **La web no tiene caché ni histórico.** Cada comparación vuelve a descargar la ficha. El seguimiento semanal de la puntuación de todas las empresas lo hace el proceso de [§9](#9-evolución-semanal-de-la-solvencia-de-todo-el-russell-3000), que sí guarda el histórico.
-- **Sin capas de datos (Medallion).** Los demás proyectos del propietario separan sus datos en Bronce, Plata y Oro [29]. La web no guarda nada: cada comparación es un cálculo en memoria que se descarta al cerrar la página. El proceso semanal (§9) sí persiste, pero en una **sola tabla**, `finvizanalysis.solvencia`, por decisión del propietario. Es un dato ya elaborado (equivalente a Oro), y su Bronce sería la propia página leída, que no se conserva. Lo que bolsa lee de esta web lo sigue guardando bolsa en su schema `finviz_analysis`, expuesto en `bolsa_oro`.
+- **La web tiene una caché de 20 minutos, no un histórico.** La ficha de Finviz y la dilución de SEC EDGAR de cada empresa se reutilizan durante 20 minutos en el navegador que las descargó; repetir una comparación en ese plazo no gasta peticiones del cupo del proxy, que es lo que fija la duración de una comparación grande. La caducidad funciona como la frescura por antigüedad de HTTP (`max-age`) [43]. Los 20 minutos son decisión del propietario, y el riesgo de usar un dato viejo es pequeño:
+  - Los **datos contables** (deuda, márgenes, BPA…) y las **acciones en circulación** de la dilución solo cambian cuando la empresa presenta un informe, como mucho cada trimestre (formulario 10-Q) [44]: en 20 minutos no cambian.
+  - Lo que sí cambia durante la sesión es el **precio** y los criterios que dependen de él (P/E, RSI, SMA20, Rel Volume, ATR…). Un dato de la caché puede ir hasta 20 minutos por detrás. El log indica la hora de cada dato reutilizado, y `?sin_cache` obliga a descargarlo todo.
+  - El proceso semanal (§9) abre siempre la web con `?sin_cache`, así que sus puntos y su precio nunca salen de la caché.
+
+  Solo se guardan los resultados buenos: una ficha que no llegó o una dilución sin datos se vuelven a pedir. El seguimiento semanal de la puntuación de todas las empresas lo hace el proceso de [§9](#9-evolución-semanal-de-la-solvencia-de-todo-el-russell-3000), que sí guarda el histórico.
+- **Sin capas de datos (Medallion).** Los demás proyectos del propietario separan sus datos en Bronce, Plata y Oro [29]. La web no guarda nada más allá de la caché de 20 minutos: cada comparación es un cálculo en memoria que se descarta al cerrar la página. El proceso semanal (§9) sí persiste, pero en una **sola tabla**, `finvizanalysis.solvencia`, por decisión del propietario. Es un dato ya elaborado (equivalente a Oro), y su Bronce sería la propia página leída, que no se conserva. Lo que bolsa lee de esta web lo sigue guardando bolsa en su schema `finviz_analysis`, expuesto en `bolsa_oro`.
 - **Uso de Finviz.** Cada comparación descarga la ficha de cada empresa con un cupo limitado por el proxy (18 peticiones por minuto). [Bolsa](https://github.com/carlostechinnovation/bolsa) abre además la página de forma automática al preparar su email FUTURO, y el proceso semanal (§9) descarga una vez por semana la ficha de las ~2.600 empresas del Russell 3000, al mismo ritmo. No se extrae el screener. Conviene revisar que este uso siga siendo compatible con los términos de finviz.com.
 
 ## 9. Evolución semanal de la solvencia de todo el Russell 3000
@@ -416,7 +422,7 @@ La web despacha como mucho 18 peticiones por minuto al proxy (diseno_informatico
 
 **Lotes.**
 
-- El universo se lee en **lotes de 100**, unos 26 por semana. Cada lote es una apertura de la página con `?tickers=`.
+- El universo se lee en **lotes de 100**, unos 26 por semana. Cada lote es una apertura de la página con `?sin_cache=1&tickers=`.
 - Se guarda en la base de datos al terminar cada lote. Una caída a mitad solo pierde el lote en curso, y el siguiente lanzamiento sigue donde iba.
 - La espera máxima por lote es la de bolsa: `min(60, max(20, 2 · (4·N + 1) / 18))` minutos, es decir 45 min para N = 100. El factor 2 cubre que hasta la mitad de las peticiones necesiten un reintento.
 
@@ -617,3 +623,7 @@ La leyenda, encima de la tabla, dice:
 [41] New York Stock Exchange, *Holidays and Trading Hours* (nyse.com/markets/hours-calendars): sesión regular de 9:30 a 16:00, hora de Nueva York. NASDAQ tiene el mismo horario regular.
 
 [42] E. N. Elnozahy, L. Alvisi, Y.-M. Wang y D. B. Johnson, "A survey of rollback-recovery protocols in message-passing systems", *ACM Computing Surveys*, 34(3), 2002, pp. 375-408.
+
+[43] R. Fielding, M. Nottingham y J. Reschke (eds.), *HTTP Caching*, RFC 9111, IETF, junio de 2022, §4.2 ("Freshness").
+
+[44] U.S. Securities and Exchange Commission, 17 CFR § 240.13a-13, *Quarterly reports on Form 10-Q*.

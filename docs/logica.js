@@ -552,6 +552,20 @@ function minutosEstimados(nPeticiones) {
     return Math.max(1, Math.ceil(nPeticiones / PROXY_MAX_POR_MINUTO));
 }
 
+// Cada ficha cuesta 1 peticion a Finviz y cada dilucion de 1 a 3 a SEC EDGAR,
+// mas una unica para el mapeo ticker->CIK si hay alguna dilucion que pedir.
+// Lo que ya esta en la cache local (seccion 8) no cuenta.
+/**
+ * Peticiones al proxy previstas para una comparacion.
+ * @param {number} nFichas Fichas de Finviz que hay que descargar.
+ * @param {number} nDiluciones Diluciones de SEC EDGAR que hay que descargar.
+ * @returns {{min:number, max:number}} Rango de peticiones.
+ */
+function peticionesEstimadas(nFichas, nDiluciones) {
+    const mapeo = nDiluciones > 0 ? 1 : 0;
+    return { min: nFichas + nDiluciones + mapeo, max: nFichas + 3 * nDiluciones + mapeo };
+}
+
 /* -------------------------------------------------------------------------
    6) EVALUACION DE CASILLAS, PUNTUACION Y ORDEN DE COLUMNAS
    La puntuacion prima la SOLVENCIA (ver diseno_funcional.md SS7): cada filtro
@@ -1064,6 +1078,155 @@ function separaPorSector(tickers, resultadosPorTicker, excluidos) {
     return { visibles: visibles, excluidas: excluidas };
 }
 
+/* -------------------------------------------------------------------------
+   8) CACHE LOCAL DE RESULTADOS POR EMPRESA
+   La cache HTTP del navegador no sirve aqui: r.jina.ai responde "Vary: *" y
+   sin max-age (comprobado el 2026-12-09), asi que el navegador nunca reutiliza
+   sus respuestas. En su lugar, la web guarda en localStorage lo que necesita
+   para pintar cada empresa (ficha de Finviz y dilucion de la SEC) con la hora
+   de descarga, y lo reutiliza mientras tenga menos de CACHE_TTL_MS. Solo se
+   guardan resultados buenos: un fallo se vuelve a pedir siempre.
+   ------------------------------------------------------------------------- */
+const CACHE_TTL_MS = 20 * 60 * 1000;
+// La "v1" invalida de golpe lo guardado si cambia el formato de los valores.
+const CACHE_PREFIJO = "finviz_analysis.cache.v1|";
+// ?sin_cache en la URL: no se lee la cache (todo se descarga), pero se guarda.
+const PARAM_SIN_CACHE = "sin_cache";
+const CACHE_FICHA = "ficha";
+const CACHE_DILUCION = "dilucion";
+
+/**
+ * Clave de la cache para un tipo de dato y un ticker.
+ * @param {string} tipo CACHE_FICHA o CACHE_DILUCION.
+ * @param {string} ticker Ticker de la empresa.
+ * @returns {string} Clave sin prefijo (p.ej. "ficha|AAPL").
+ */
+function claveCache(tipo, ticker) {
+    return tipo + "|" + String(ticker).toUpperCase();
+}
+
+/**
+ * Indica si la URL pide no leer la cache (?sin_cache, con o sin valor).
+ * @param {URLSearchParams} parametros Parametros de la URL.
+ * @returns {boolean} true si hay que descargar todo.
+ */
+function pideSinCache(parametros) {
+    return parametros.has(PARAM_SIN_CACHE);
+}
+
+/**
+ * Minutos enteros transcurridos, para el log.
+ * @param {number} desdeMs Instante pasado en ms.
+ * @param {number} ahoraMs Instante actual en ms.
+ * @returns {number} Minutos completos (0 si aun no ha pasado uno).
+ */
+function minutosDesde(desdeMs, ahoraMs) {
+    return Math.max(0, Math.floor((ahoraMs - desdeMs) / 60000));
+}
+
+// Cache con caducidad sobre un almacen con la interfaz de Web Storage
+// (getItem, setItem, removeItem, key, length): localStorage en el navegador y
+// uno falso en los tests. Cada entrada se guarda como JSON {t: ms, v: valor}
+// bajo CACHE_PREFIJO + clave. Nunca lanza: localStorage puede no existir,
+// estar bloqueado (SecurityError) o lleno (QuotaExceededError), y la web debe
+// funcionar igual, solo que descargando. Con almacen null no hace nada.
+/**
+ * Crea la cache local con caducidad.
+ * @param {?Storage} almacen localStorage, un falso en los tests o null.
+ * @param {number} ttlMs Vida de cada entrada en ms.
+ * @param {function():number} [reloj] Reloj inyectable (tests).
+ * @returns {{lee:Function, guarda:Function, purga:Function, disponible:Function}} La cache.
+ */
+function creaCache(almacen, ttlMs, reloj) {
+    reloj = reloj || Date.now;
+
+    /** Entrada valida y vigente {t, v}, o null (caducada, corrupta o futura). */
+    function vigente(texto, ahora) {
+        if (texto === null || texto === undefined) return null;
+        let e;
+        try { e = JSON.parse(texto); } catch (err) { return null; }
+        if (!e || typeof e.t !== "number" || e.v === undefined) return null;
+        const edad = ahora - e.t;
+        return edad >= 0 && edad < ttlMs ? e : null;
+    }
+
+    /** Borra las entradas propias caducadas o ilegibles; devuelve cuantas. */
+    function purga() {
+        if (!almacen) return 0;
+        try {
+            const ahora = reloj();
+            const propias = [];
+            for (let i = 0; i < almacen.length; i++) {
+                const k = almacen.key(i);
+                if (k && k.indexOf(CACHE_PREFIJO) === 0) propias.push(k);
+            }
+            let borradas = 0;
+            for (const k of propias) {
+                if (!vigente(almacen.getItem(k), ahora)) {
+                    almacen.removeItem(k);
+                    borradas++;
+                }
+            }
+            return borradas;
+        } catch (err) {
+            return 0;
+        }
+    }
+
+    return {
+        /** true si hay almacen donde guardar. */
+        disponible() {
+            return !!almacen;
+        },
+        /**
+         * Valor vigente de una clave, o null. Borra la entrada si ha caducado.
+         * @param {string} clave Clave sin prefijo.
+         * @returns {{valor:*, guardadoMs:number}|null} Valor y hora de guardado.
+         */
+        lee(clave) {
+            if (!almacen) return null;
+            try {
+                const k = CACHE_PREFIJO + clave;
+                const texto = almacen.getItem(k);
+                const e = vigente(texto, reloj());
+                if (!e) {
+                    if (texto !== null && texto !== undefined) almacen.removeItem(k);
+                    return null;
+                }
+                return { valor: e.v, guardadoMs: e.t };
+            } catch (err) {
+                return null;
+            }
+        },
+        /**
+         * Guarda un valor con la hora actual. Si el almacen esta lleno, purga
+         * lo caducado y lo intenta una vez mas.
+         * @param {string} clave Clave sin prefijo.
+         * @param {*} valor Valor serializable a JSON.
+         * @returns {boolean} true si se ha guardado.
+         */
+        guarda(clave, valor) {
+            if (!almacen) return false;
+            let texto;
+            try {
+                texto = JSON.stringify({ t: reloj(), v: valor });
+            } catch (err) {
+                return false;
+            }
+            for (let intento = 1; intento <= 2; intento++) {
+                try {
+                    almacen.setItem(CACHE_PREFIJO + clave, texto);
+                    return true;
+                } catch (err) {
+                    if (intento === 1) purga();
+                }
+            }
+            return false;
+        },
+        purga: purga
+    };
+}
+
 // Guard para poder usar require("./logica.js") desde tests/ con Node, sin
 // afectar al navegador (donde "module" no existe y este bloque no se ejecuta).
 if (typeof module !== "undefined" && module.exports) {
@@ -1077,7 +1240,7 @@ if (typeof module !== "undefined" && module.exports) {
         PROXY_MAX_POR_MINUTO, PROXY_VENTANA_MS, PROXY_MAX_SIMULTANEAS, PROXY_MAX_INTENTOS,
         PROXY_PAUSA_429_MS, PRIORIDAD_FINVIZ, PRIORIDAD_SEC,
         creaLimitador, esReintentable, errorDestinoProxy, interpretaErrorProxy, esBusquedaFinviz,
-        SELECTOR_FICHA_FINVIZ, esSinContenidoSelector, minutosEstimados,
+        SELECTOR_FICHA_FINVIZ, esSinContenidoSelector, minutosEstimados, peticionesEstimadas,
         PESOS_FILTROS, PUNTOS_ALERTA_DILUCION, ETIQUETA_VALOR_CONTABLE,
         FILTROS_CRITICOS, CLASE_CRITICO, NIVEL_MAXIMO, nivelGrado, claseCasilla,
         PUNTOS_MINIMOS_COMPRA, SUFIJO_POCOS_PUNTOS, TEXTO_DILUCION_SIN_DATOS, textoPuntos,
@@ -1086,6 +1249,8 @@ if (typeof module !== "undefined" && module.exports) {
         ordenaFiltros, estadoDeValor, hayPatrimonioNegativo, evaluaFiltro, evaluaTabla,
         hayAlertaDilucion, estadoDilucion, puntosTramo, puntosCasilla, puntosEmpresa, calculaPuntosPorTicker,
         ordenaTickers, hayVariasEmpresas,
-        SECTORES_FINVIZ, nombreSector, extraeSector, parseaSectoresExcluidos, separaPorSector
+        SECTORES_FINVIZ, nombreSector, extraeSector, parseaSectoresExcluidos, separaPorSector,
+        CACHE_TTL_MS, CACHE_PREFIJO, PARAM_SIN_CACHE, CACHE_FICHA, CACHE_DILUCION,
+        claveCache, pideSinCache, minutosDesde, creaCache
     };
 }

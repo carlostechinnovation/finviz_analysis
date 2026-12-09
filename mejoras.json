@@ -1,6 +1,6 @@
 {
   "proyecto": "finviz_analysis",
-  "actualizado": "2026-12-04",
+  "actualizado": "2026-12-09",
   "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
   "leyenda": {
     "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
@@ -9,6 +9,22 @@
     "linea_base": "EE. UU.: ciclo semanal de unas 2.580 empresas del Russell 3000, unas 6 h (27-nov-2026: 2.565 con puntos, 5 h 54 min, 0 bloqueos); de 2 a 4 peticiones al proxy por empresa (ficha de Finviz y SEC EDGAR)."
   },
   "mejoras": [
+    {
+      "id": "FA-CACHE-WEB",
+      "titulo": "Caché local de 20 minutos en la web: no se vuelven a pedir la ficha ni la dilución de una empresa consultada hace poco",
+      "tipo": "capacidad",
+      "estado": "implementada",
+      "fecha_estado": "2026-12-09",
+      "descripcion": "La caché HTTP del navegador no sirve: r.jina.ai responde «Vary: *» y sin max-age (comprobado el 2026-12-09), y GitHub Pages no deja fijar cabeceras. La web guarda en localStorage, por empresa, la ficha de Finviz (campos y sector) y la dilución de SEC EDGAR con la hora de descarga, y las reutiliza durante 20 minutos (CACHE_TTL_MS, docs/logica.js §8). Solo se guardan resultados buenos: un fallo o una dilución «sin datos» se vuelven a pedir. Decisiones de Carlos del 2026-12-09: opción localStorage (frente a sessionStorage o IndexedDB), cachear todo lo necesario para pintar cada empresa, anotar en el log que el dato viene de la caché y su hora, y parámetro ?sin_cache para obligar a descargarlo todo. El proceso semanal lo usa siempre (url_lote).",
+      "fundamento": "Frescura por antigüedad del dato, como el max-age de HTTP (RFC 9111, §4.2). Las cuentas de una empresa cambian como mucho cada trimestre; lo único que se mueve dentro de 20 minutos es el precio y los criterios técnicos, que pueden ir hasta 20 minutos por detrás.",
+      "coste_implantacion": "Bajo: creaCache en logica.js, conCache en app.js, sin_cache en url_lote y tests (tests/cache.test.js).",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0 al repetir una comparación antes de 20 min (antes de 2 a 4 por empresa); sin cambio para el proceso semanal",
+        "tiempo_calculo": "una comparación repetida pasa de minutos a menos de 1 s; sin cambio para el proceso semanal",
+        "almacenamiento": "unos pocos KB por empresa en localStorage del navegador"
+      }
+    },
     {
       "id": "FA-UE",
       "titulo": "Modo UE: la misma web y el mismo proceso semanal para las empresas del DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX",

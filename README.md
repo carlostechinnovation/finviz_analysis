@@ -21,6 +21,8 @@ Aplicación web estática (HTML + JavaScript, sin backend) que coge **uno o vari
 
 También puedes enlazar directo con los tickers precargados y la comparación ya lanzada (screener por defecto "solventes"), con `?tickers=` en la URL, p. ej. `https://carlostechinnovation.github.io/finviz_analysis/?tickers=AAPL,MSFT,GOOG`. Así es como el email resumen de [DIIA](https://github.com/carlostechinnovation/diia) enlaza su tabla de Selección del día. Con `&escenario=texto` ese texto aparece como subtítulo bajo el título (p. ej. `?tickers=AAPL,MSFT&escenario=BolsaML - 2026-10-03 14:23:05`); así indican los emails de [bolsa](https://github.com/carlostechinnovation/bolsa) y DIIA de qué ejecución vienen los tickers. Con `&excluir_sectores=energy,financial` (códigos de Finviz separados por comas: `basicmaterials`, `communicationservices`, `consumercyclical`, `consumerdefensive`, `energy`, `financial`, `healthcare`, `industrials`, `realestate`, `technology`, `utilities`) la página se abre con esos sectores ya marcados en "Excluir sectores".
 
+La web guarda en el navegador (`localStorage`) la ficha y la dilución de cada empresa durante **20 minutos**: repetir una comparación en ese plazo no vuelve a descargarlas, y el log indica la hora de cada dato reutilizado. Con `&sin_cache=1` se descarga todo de nuevo ([diseno_informatico.md §1](diseno_informatico.md#1-arquitectura)).
+
 ```bash
 cd docs
 python -m http.server 8000
@@ -49,4 +51,4 @@ npm test             # web (node --test)
 python -m pytest     # proceso semanal
 ```
 
-Tests unitarios (`node --test`, sin dependencias) de la lógica pura en [docs/logica.js](docs/logica.js) —incluido el caso real de dilución de `BFRI` documentado en [diseno_funcional.md](diseno_funcional.md), la puntuación por filtros cumplidos, el orden de columnas y la exclusión de sectores— y comprobaciones estáticas de la página. Los de pytest cubren el proceso semanal sin red ni base de datos (con `FINVIZ_TEST_MARIADB=1` incluyen la integración con MariaDB) y comprueban que ningún fichero versionado lleva correos ni contraseñas.
+Tests unitarios (`node --test`, sin dependencias) de la lógica pura en [docs/logica.js](docs/logica.js) —incluido el caso real de dilución de `BFRI` documentado en [diseno_funcional.md](diseno_funcional.md), la puntuación por filtros cumplidos, el orden de columnas, la exclusión de sectores y la caché de 20 minutos— y comprobaciones estáticas de la página. Los de pytest cubren el proceso semanal sin red ni base de datos (con `FINVIZ_TEST_MARIADB=1` incluyen la integración con MariaDB) y comprueban que ningún fichero versionado lleva correos ni contraseñas.

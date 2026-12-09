@@ -22,8 +22,8 @@ def test_interpretar_celdas_y_validez():
 
 
 def test_url_lote():
-    assert url_lote("https://x.io/f/", ["AAPL", "BRK-B"]) == "https://x.io/f/?tickers=AAPL,BRK-B"
-    assert url_lote("https://x.io/f/?a=1", ["A"]) == "https://x.io/f/?a=1&tickers=A"
+    assert url_lote("https://x.io/f/", ["AAPL", "BRK-B"]) == "https://x.io/f/?sin_cache=1&tickers=AAPL,BRK-B"
+    assert url_lote("https://x.io/f/?a=1", ["A"]) == "https://x.io/f/?a=1&sin_cache=1&tickers=A"
 
 
 def test_timeout_lote():
