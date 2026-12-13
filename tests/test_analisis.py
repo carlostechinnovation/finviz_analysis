@@ -41,16 +41,24 @@ def test_detalle_horizontes_tolerancia_y_orden():
 
 
 def test_estadisticas_y_movimientos():
-    filas = [("2026-11-21", t, p, 1) for t, p in [("A", 10), ("B", 20), ("C", 18), ("D", 5)]] + \
-            [("2026-11-28", t, p, 1) for t, p in [("A", 15), ("B", 16), ("C", 18), ("E", 30)]]
+    filas = [("2026-11-21", t, p, 1) for t, p in [("A", 10), ("B", 20), ("C", 18), ("D", 5), ("F", 0.5),
+                                                   ("G", 2), ("H", 30), ("I", 25)]] + \
+            [("2026-11-28", t, p, 1) for t, p in [("A", 15), ("B", 16), ("C", 18), ("E", 30), ("F", 17),
+                                                   ("G", 20), ("H", 17), ("I", 24)]]
     df = _df(filas)
-    e = estadisticas_puntos(df, 16)
-    assert (e["n"], e["min"], e["max"], e["n_umbral"]) == (4, 15, 30, 3)
-    assert e["media"] == pytest.approx(19.75)
-    m = movimientos(df, 10)
-    assert list(m["suben"]["ticker"]) == ["A"] and list(m["bajan"]["ticker"]) == ["B"]
-    assert m["suben"]["dif_pct"][0] == pytest.approx(50.0)
-    assert movimientos(_df(filas[:4]), 10)["suben"].empty
+    e = estadisticas_puntos(df, 16)                 # solo las 7 con >= 16 puntos; A (15) no cuenta
+    assert (e["n"], e["n_umbral"], e["n_total"], e["min"], e["max"]) == (7, 7, 8, 16, 30)
+    assert e["media"] == pytest.approx(142 / 7)
+    m = movimientos(df, 10, 16)
+    # A sube +5 pero se queda en 15: fuera. Las que suben, por Dif. % descendente
+    assert list(m["suben"]["ticker"]) == ["F", "G"]
+    assert m["suben"]["dif_pct"][0] == pytest.approx(3300.0)
+    # las 10 se eligen por la diferencia en puntos: con n=1 sale G (+18), no F (+16,5 pero +3.300 %)
+    assert list(movimientos(df, 1, 16)["suben"]["ticker"]) == ["G"]
+    # las que bajan y siguen con >= 16, de la que mas baja en puntos a la que menos
+    assert list(m["bajan"]["ticker"]) == ["H", "B", "I"]
+    assert list(movimientos(df, 2, 16)["bajan"]["ticker"]) == ["H", "B"]
+    assert movimientos(_df(filas[:8]), 10, 16)["suben"].empty
     assert math.isnan(estadisticas([1])["desv"]) and estadisticas([1, 3])["desv"] == pytest.approx(math.sqrt(2))
 
 

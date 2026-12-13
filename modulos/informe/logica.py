@@ -30,6 +30,8 @@ BLANCO = (255, 255, 255)
 VERDE_CLARO, VERDE_OSCURO = (226, 244, 224), (27, 122, 53)
 ROJO_OSCURO = (183, 28, 28)
 GRIS_CLARO = "#ececec"
+# Ficha de cada empresa en Finviz, enlazada desde el ticker de las tablas del cuerpo del email
+URL_FICHA_FINVIZ = "https://finviz.com/stock?t={ticker}&p=w"
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 
@@ -149,6 +151,20 @@ class Resumen:
 
 
 @dataclass
+class Enlace:
+    """Celda de tabla con enlace: el texto plano la muestra como texto y el HTML como <a>."""
+    texto: str
+    url: str
+
+    def __str__(self) -> str:
+        return self.texto
+
+
+def enlace_ficha(ticker: str) -> Enlace:
+    return Enlace(ticker, URL_FICHA_FINVIZ.format(ticker=quote(ticker)))
+
+
+@dataclass
 class Vineta:
     """Una linea '- texto' del resumen, con una tabla opcional debajo: (cabeceras, filas)."""
     texto: str
@@ -168,14 +184,20 @@ def periodo(r: Resumen) -> str:
     return f"de {fecha_hora(r.inicio_descargas)} a {fecha_hora(r.fin_descargas)}"
 
 
-def _tabla_html(cabeceras: list[str], filas: list[list[str]]) -> str:
+def _celda_html(c) -> str:
+    if isinstance(c, Enlace):
+        return f'<td><a href="{escape(c.url)}">{escape(c.texto)}</a></td>'
+    return f"<td>{escape(str(c))}</td>"
+
+
+def _tabla_html(cabeceras: list[str], filas: list[list]) -> str:
     th = "".join(f"<th>{escape(c)}</th>" for c in cabeceras)
-    cuerpo = "".join("<tr>" + "".join(f"<td>{escape(str(c))}</td>" for c in f) + "</tr>" for f in filas)
+    cuerpo = "".join("<tr>" + "".join(_celda_html(c) for c in f) + "</tr>" for f in filas)
     return f'<table class="resumen"><tr>{th}</tr>{cuerpo}</table>'
 
 
-def _filas_movimientos(df: pd.DataFrame) -> list[list[str]]:
-    return [[r.ticker, numero(r.puntos_antes), numero(r.puntos_ahora),
+def _filas_movimientos(df: pd.DataFrame) -> list[list]:
+    return [[enlace_ficha(r.ticker), numero(r.puntos_antes), numero(r.puntos_ahora),
              ("+" if r.dif_puntos > 0 else "") + numero(r.dif_puntos), porcentaje(r.dif_pct)]
             for r in df.itertuples()]
 
@@ -212,25 +234,30 @@ def _conclusion(c: Correlaciones) -> str:
             f"{COLUMNA_CORRELACION} del adjunto.")
 
 
-def _vinetas_movimientos(mv: dict, n: int) -> list[Vineta]:
-    """Top y bottom de la ultima ejecucion frente a la penultima, cada uno con su tabla debajo."""
+def _vinetas_movimientos(mv: dict, n: int, umbral: str) -> list[Vineta]:
+    """
+    Top y bottom de la ultima ejecucion frente a la penultima, solo entre las
+    empresas con puntos >= umbral en la ultima, cada uno con su tabla debajo.
+    """
     if len(mv["fechas"]) != 2:
         return [Vineta(f"Top {n}: Hace falta una segunda ejecución para comparar."),
                 Vineta(f"Bottom {n}: Hace falta una segunda ejecución para comparar.")]
     cab = ["Ticker", "Puntos antes", "Puntos ahora", "Dif. puntos", "Dif. %"]
     entre = f"de {fecha_corta(mv['fechas'][0])} a {fecha_corta(mv['fechas'][1])}"
     vinetas = []
-    for nombre, clave, que, ninguna in (("Top", "suben", "más suben", "Ninguna sube."),
-                                        ("Bottom", "bajan", "más bajan", "Ninguna baja.")):
+    for nombre, clave, que, ninguna in (
+            ("Top", "suben", f"más suben y que ahora tienen >={umbral} puntos", "Ninguna sube."),
+            ("Bottom", "bajan", f"más bajan y que continúan con >={umbral} puntos", "Ninguna baja.")):
         df = mv[clave]
         vinetas.append(Vineta(f"{nombre} {len(df)} que {que} ({entre}):", (cab, _filas_movimientos(df)))
-                       if len(df) else Vineta(f"{nombre} {n}: {ninguna}"))
+                       if len(df) else Vineta(f"{nombre} {n} que {que}: {ninguna}"))
     return vinetas
 
 
 def secciones_resumen(r: Resumen) -> list[Seccion]:
     """Secciones del resumen ejecutivo, en el orden del email (diseno_funcional.md 9.6)."""
     rc, du, pu = r.recuento, r.duraciones, r.puntos
+    umbral = numero(r.umbral, 0)
     lotes = du["lotes"]
     empresas = (f"total={rc['n_universo']} donde {rc['n_con_puntos']} tienen puntos y {rc['n_sin_ficha']} "
                 f"no tienen ficha en Finviz")
@@ -253,10 +280,13 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
         Seccion("EMPRESAS", empresas + "."),
         Seccion("PUNTUACIONES", vinetas=[
             Vineta("Detalle: ver HTML adjunto."),
-            Vineta(f"En la última ejecución: Mínimo {numero(pu['min'])}, media {numero(pu['media'])}, máximo "
-                   f"{numero(pu['max'])}, desviación típica {numero(pu['desv'])} (n = {pu['n']})."),
-            Vineta(f"Hay {pu['n_umbral']} empresas (de {pu['n']}) que tienen >= {numero(r.umbral, 0)} puntos."),
-            *_vinetas_movimientos(r.movimientos, r.top_n),
+            Vineta(f"En la última ejecución (sólo empresas >= {umbral} puntos): Mínimo {numero(pu['min'])}, "
+                   f"media {numero(pu['media'])}, máximo {numero(pu['max'])}, desviación típica "
+                   f"{numero(pu['desv'])} ({pu['n_umbral']} empresas tienen >={umbral} puntos, de "
+                   f"{pu['n_total']} empresas disponibles)."),
+            Vineta(f"Hay {pu['n_umbral']} empresas (de {pu['n_total']}) que tienen >= {umbral} puntos. "
+                   f"--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya."),
+            *_vinetas_movimientos(r.movimientos, r.top_n, umbral),
         ]),
         Seccion('CORRELACIÓN "PUNTUACIÓN VS PRECIO"', vinetas=[Vineta(t) for t in correlacion]),
         Seccion("ESPACIO EN DISCO", vinetas=[
@@ -306,7 +336,7 @@ def cuerpo_texto(r: Resumen) -> str:
             salida.append(f"- {v.texto}")
             if v.tabla:
                 salida.append("    " + " | ".join(v.tabla[0]))
-                salida.extend("    " + " | ".join(f) for f in v.tabla[1])
+                salida.extend("    " + " | ".join(str(c) for c in f) for f in v.tabla[1])
         salida.append("")
     return "\n".join(salida).rstrip() + "\n"
 

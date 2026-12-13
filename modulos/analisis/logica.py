@@ -6,7 +6,8 @@ y precio (modulos/bd/logica.py), sin tocar la base de datos.
 
   - detalle(): una fila por ticker con su ultimo dato y los diff_* en %.
   - estadisticas_puntos(), movimientos(): puntuaciones de la ultima ejecucion
-    y los que mas suben y bajan entre las dos ultimas ejecuciones.
+    (solo las empresas que llegan al umbral) y los que mas suben y bajan entre
+    las dos ultimas ejecuciones entre las que llegan al umbral en la ultima.
   - correlaciones(): Spearman por empresa entre la variacion semanal de los
     puntos y la del precio (predictiva: semana siguiente; y simultanea), con
     correccion de Benjamini-Hochberg, mas la correlacion conjunta.
@@ -89,19 +90,28 @@ def estadisticas(valores) -> dict:
 
 
 def estadisticas_puntos(df: pd.DataFrame, umbral: float) -> dict:
-    """Puntuaciones de la ultima ejecucion y cuantas llegan al umbral."""
+    """
+    Puntuaciones de la ultima ejecucion. min, media, max, desv y n son solo
+    de las empresas con puntos >= umbral (las solventes: las demas no
+    interesan); n_total, las que tienen puntos en esa ejecucion.
+    """
     fechas = fechas_ejecucion(df)
     if not fechas:
-        return {**_resumen(pd.Series(dtype=float)), "n_umbral": 0, "fecha": None}
-    ultima = df[df["fecha"] == fechas[-1]]["puntos_solvencia"]
-    return {**_resumen(ultima), "n_umbral": int((ultima >= umbral).sum()), "fecha": pd.Timestamp(fechas[-1])}
+        return {**_resumen(pd.Series(dtype=float)), "n_umbral": 0, "n_total": 0, "fecha": None}
+    ultima = df[df["fecha"] == fechas[-1]]["puntos_solvencia"].dropna().astype(float)
+    solventes = ultima[ultima >= umbral]
+    return {**_resumen(solventes), "n_umbral": int(len(solventes)), "n_total": int(len(ultima)),
+            "fecha": pd.Timestamp(fechas[-1])}
 
 
-def movimientos(df: pd.DataFrame, n: int) -> dict:
+def movimientos(df: pd.DataFrame, n: int, umbral: float) -> dict:
     """
     Entre la ultima y la penultima ejecucion (fechas de la tabla), solo tickers
-    con dato en las dos: los n que mas suben (diferencia en puntos > 0) y los n
-    que mas bajan (< 0), con su variacion en %.
+    con dato en las dos y con puntos >= umbral en la ultima:
+      - suben: los n con mayor diferencia en puntos (> 0), mostrados por la
+        variacion en % descendente (sin dato de % al final);
+      - bajan: los n con mayor caida en puntos (< 0), de la que mas baja a la
+        que menos.
     """
     fechas = fechas_ejecucion(df)
     vacio = pd.DataFrame(columns=["ticker", "puntos_antes", "puntos_ahora", "dif_puntos", "dif_pct"])
@@ -110,9 +120,11 @@ def movimientos(df: pd.DataFrame, n: int) -> dict:
     antes = df[df["fecha"] == fechas[-2]][["ticker", "puntos_solvencia"]].rename(columns={"puntos_solvencia": "puntos_antes"})
     ahora = df[df["fecha"] == fechas[-1]][["ticker", "puntos_solvencia"]].rename(columns={"puntos_solvencia": "puntos_ahora"})
     m = antes.merge(ahora, on="ticker")
+    m = m[m["puntos_ahora"] >= umbral].copy()
     m["dif_puntos"] = m["puntos_ahora"] - m["puntos_antes"]
     m["dif_pct"] = variacion_pct(m["puntos_ahora"], m["puntos_antes"]).values
-    suben = m[m["dif_puntos"] > 0].sort_values(["dif_puntos", "ticker"], ascending=[False, True]).head(n)
+    suben = (m[m["dif_puntos"] > 0].sort_values(["dif_puntos", "ticker"], ascending=[False, True]).head(n)
+             .sort_values(["dif_pct", "ticker"], ascending=[False, True], na_position="last"))
     bajan = m[m["dif_puntos"] < 0].sort_values(["dif_puntos", "ticker"], ascending=[True, True]).head(n)
     return {"suben": suben.reset_index(drop=True), "bajan": bajan.reset_index(drop=True),
             "fechas": (pd.Timestamp(fechas[-2]), pd.Timestamp(fechas[-1]))}

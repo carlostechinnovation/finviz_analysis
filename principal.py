@@ -103,7 +103,7 @@ def construir_resumen(config, repo, estado, universo, alias) -> informe.Resumen:
         fecha=estado.fecha, inicio_descargas=inicio, fin_descargas=fin, recuento=rc,
         duraciones=informe.duraciones(lotes, inicio, fin), n_bloqueos=sum(1 for l in lotes if l.bloqueo_proxy),
         puntos=analisis.estadisticas_puntos(df, float(p["umbral_puntos"])),
-        movimientos=analisis.movimientos(df, int(p["top_n"])), correlaciones=corr, detalle=detalle,
+        movimientos=analisis.movimientos(df, int(p["top_n"]), float(p["umbral_puntos"])), correlaciones=corr, detalle=detalle,
         tamano_dir=tamano_directorio(config.ruta("dir_base")), tamano_tabla=repo.tamano_bytes(),
         umbral=float(p["umbral_puntos"]), maximo=float(p["puntos_maximos"]),
         saturacion=float(p["saturacion_diff_pct"]), top_n=int(p["top_n"]), url_web=config.get("web.url", ""),

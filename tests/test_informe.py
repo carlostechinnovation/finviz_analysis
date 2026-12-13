@@ -47,7 +47,7 @@ def _resumen(tmp_path):
     config = _preparar(tmp_path)
     repo = RepositorioMemoria([("2026-11-21", "AAA", 20, 10), ("2026-11-28", "AAA", 22, 11),
                                ("2026-11-21", "BBB", 18, 10), ("2026-11-28", "BBB", 12, 9),
-                               ("2026-11-28", "CCC", 17, 5)])
+                               ("2026-11-21", "CCC", 20, 5), ("2026-11-28", "CCC", 17, 5)])
     lotes = [Lote(1, 0, "2026-11-28T00:01:00", "2026-11-28T00:21:00", 2, 2, True, False),
              Lote(2, 0, "2026-11-28T00:21:00", "2026-11-28T00:51:00", 2, 1, True, True)]
     estado = Estado("2026-11-28", "2026-11-28T00:01:00", "2026-11-29T23:59:00", n_universo=4,
@@ -69,14 +69,14 @@ def test_adjunto_html(tmp_path):
                    "diff_last_3_months", "diff_last_6_months", "diff_last_9_months", "diff_last_12_months",
                    "corr_puntos_precio"]
     orden = re.findall(r'\?tickers=([A-Z]+)"', html)
-    assert orden == ["AAA", "BBB", "CCC"]                 # +10 %, -33,3 %, sin dato
+    assert orden == ["AAA", "CCC", "BBB"]                 # +10 %, -15 %, -33,3 %
     assert "+10,0 %" in html and "-33,3 %" in html and ">12,00<" in html and "(poco)" not in html
 
 
 def test_adjunto_buscador_y_scroll(tmp_path):
     html = adjunto_html(_resumen(tmp_path))
     assert '<input id="buscar"' in html and "<script>" in html and "indexOf(q)===0" in html
-    assert re.findall(r'<tr data-ticker="([A-Z]+)">', html) == ["AAA", "BBB", "CCC"]
+    assert re.findall(r'<tr data-ticker="([A-Z]+)">', html) == ["AAA", "CCC", "BBB"]
     assert '<div class="marco"><table id="detalle">' in html and "white-space:nowrap" in html
 
 
@@ -89,19 +89,27 @@ def test_cuerpo_resumen(tmp_path):
     assert "- Estadísticas de lotes: mínima 20 min 00 s, media 25 min 00 s, máxima 30 min 00 s" in texto
     assert "- Bloqueos del proxy: 1\n" in texto
     assert "EMPRESAS: total=4 donde 3 tienen puntos y 1 no tienen ficha en Finviz.\n" in texto
-    assert "PUNTUACIONES:\n- Detalle: ver HTML adjunto.\n- En la última ejecución: Mínimo" in texto
-    assert "- Hay 2 empresas (de 3) que tienen >= 16 puntos.\n" in texto
-    assert "- Top 1 que más suben (de 21-nov-2026 a 28-nov-2026):\n" in texto
+    assert "PUNTUACIONES:\n- Detalle: ver HTML adjunto.\n- En la última ejecución (sólo empresas >= 16 puntos): Mínimo" in texto
+    # estadisticas solo de las solventes (AAA 22 y CCC 17; BBB 12 no cuenta)
+    assert ("- En la última ejecución (sólo empresas >= 16 puntos): Mínimo 17,00, media 19,50, máximo 22,00, "
+            "desviación típica 3,54 (2 empresas tienen >=16 puntos, de 3 empresas disponibles).\n") in texto
+    assert ("- Hay 2 empresas (de 3) que tienen >= 16 puntos. --> Sólo nos interesan éstas, que son solventes. "
+            "El resto no las miro ya.\n") in texto
+    assert "- Top 1 que más suben y que ahora tienen >=16 puntos (de 21-nov-2026 a 28-nov-2026):\n" in texto
     assert "    AAA | 20,00 | 22,00 | +2,00 | +10,0 %" in texto
-    assert "- Bottom 1 que más bajan (de 21-nov-2026 a 28-nov-2026):\n" in texto
-    assert "    BBB | 18,00 | 12,00 | -6,00 | -33,3 %" in texto
+    # BBB baja mas (-6) pero se queda en 12: fuera del bottom
+    assert "- Bottom 1 que más bajan y que continúan con >=16 puntos (de 21-nov-2026 a 28-nov-2026):\n" in texto
+    assert "    CCC | 20,00 | 17,00 | -3,00 | -15,0 %" in texto and "    BBB |" not in texto
     assert 'CORRELACIÓN "PUNTUACIÓN VS PRECIO":\n- Datos insuficientes' in texto
     assert "ESPACIO EN DISCO:\n- Carpeta de datos del proceso: " in texto
     assert "- Tabla en MariaDB (datos + índices, estimación de InnoDB): " in texto
     html = cuerpo_html(r)
     assert asunto(r) == "SOLVENCIA - EEUU - Puntos 3 empresas (28-nov-2026)"
     assert f"<title>{asunto(r)}</title>" in html and "<p><b>PROYECTO:</b> finviz_analysis</p>" in html
-    assert "<li>Top 1 que más suben (de 21-nov-2026 a 28-nov-2026):<table" in html
+    assert "<li>Top 1 que más suben y que ahora tienen &gt;=16 puntos (de 21-nov-2026 a 28-nov-2026):<table" in html
+    # el ticker de las tablas enlaza a su ficha en Finviz; el texto plano lo deja como texto
+    assert '<td><a href="https://finviz.com/stock?t=AAA&amp;p=w">AAA</a></td>' in html
+    assert '<td><a href="https://finviz.com/stock?t=CCC&amp;p=w">CCC</a></td>' in html
     assert isinstance(r.detalle, pd.DataFrame) and analisis.COLUMNA_CORRELACION in r.detalle
 
 

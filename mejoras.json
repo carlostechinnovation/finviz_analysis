@@ -1,6 +1,6 @@
 {
   "proyecto": "finviz_analysis",
-  "actualizado": "2026-12-09",
+  "actualizado": "2026-12-13",
   "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
   "leyenda": {
     "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
@@ -9,6 +9,22 @@
     "linea_base": "EE. UU.: ciclo semanal de unas 2.580 empresas del Russell 3000, unas 6 h (27-nov-2026: 2.565 con puntos, 5 h 54 min, 0 bloqueos); de 2 a 4 peticiones al proxy por empresa (ficha de Finviz y SEC EDGAR)."
   },
   "mejoras": [
+    {
+      "id": "FA-EMAIL-SOLVENTES",
+      "titulo": "Resumen del email centrado en las empresas solventes (>= 16 puntos) y tickers enlazados a su ficha de Finviz",
+      "tipo": "capacidad",
+      "estado": "implementada",
+      "fecha_estado": "2026-12-13",
+      "descripcion": "Petición de Carlos del 2026-12-13 tras el email del ciclo del 11-dic-2026. (1) Las estadísticas de puntos de la última ejecución (mínimo, media, máximo, desviación típica) solo cuentan las empresas con >= 16 puntos, y dicen cuántas son y de cuántas disponibles. (2) La línea «Hay N empresas (de M) que tienen >= 16 puntos» añade «--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya.». (3) El Top 10 que más suben solo admite empresas que ahora tienen >= 16 puntos: se eligen por la diferencia en puntos y se muestran por Dif. % descendente. (4) El Bottom 10 que más bajan solo admite las que continúan con >= 16 puntos: se eligen y se muestran por la diferencia en puntos, de la que más baja a la que menos (Carlos eligió estos dos criterios frente a elegir u ordenar por Dif. %, que se dispara con bases pequeñas). (5) En el HTML del cuerpo, el ticker de las dos tablas enlaza a https://finviz.com/stock?t=<ticker>&p=w.",
+      "fundamento": "Por debajo de 16 puntos la empresa no es candidata (diseno_funcional §7.6), así que su evolución no aporta al resumen; con el universo entero, las caídas al −99 por dilución dominaban las estadísticas y las tablas (p. ej. mínimo −112,87 y media 0,62 el 11-dic-2026). La variación porcentual se dispara con bases pequeñas (diseno_funcional §9.4, referencia [36]), por eso la selección sigue siendo por puntos.",
+      "coste_implantacion": "Bajo: analisis.estadisticas_puntos y analisis.movimientos con el umbral, celda Enlace en modulos/informe y tests.",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "0",
+        "almacenamiento": "0"
+      }
+    },
     {
       "id": "FA-CACHE-WEB",
       "titulo": "Caché local de 20 minutos en la web: no se vuelven a pedir la ficha ni la dilución de una empresa consultada hace poco",

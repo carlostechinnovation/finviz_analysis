@@ -445,7 +445,7 @@ La web despacha como mucho 18 peticiones por minuto al proxy (diseno_informatico
 Para cada empresa, a partir de su **último dato conocido** (puntos *P* en la fecha *F*), `diff_X` = (*P* − *P*<sub>ref</sub>) / |*P*<sub>ref</sub>| × 100. *P*<sub>ref</sub> es el dato más reciente de esa empresa con fecha ≤ *F* − X, para X = 1 semana y 1, 3, 6, 9 y 12 meses de calendario.
 
 - **Tolerancia de 6 días.** El dato de referencia no puede ser más de 6 días anterior a *F* − X. Con ejecuciones semanales, una semana sin dato deja el `diff` vacío en vez de comparar en silencio con hace dos semanas.
-- **Base cero o negativa.** Con *P*<sub>ref</sub> = 0 la celda queda vacía. Con *P*<sub>ref</sub> negativo se divide por su valor absoluto, para que el signo del `diff` siga diciendo si la puntuación sube o baja. Es una convención: la variación porcentual no es simétrica y se dispara con bases pequeñas [36]. Con el −99 por dilución salen porcentajes muy grandes (pasar de 20 a −79 es −495 %). Por eso el top y el bottom 10 del resumen se ordenan por la diferencia en puntos (§9.6).
+- **Base cero o negativa.** Con *P*<sub>ref</sub> = 0 la celda queda vacía. Con *P*<sub>ref</sub> negativo se divide por su valor absoluto, para que el signo del `diff` siga diciendo si la puntuación sube o baja. Es una convención: la variación porcentual no es simétrica y se dispara con bases pequeñas [36]. Con el −99 por dilución salen porcentajes muy grandes (pasar de 20 a −79 es −495 %). Por eso el top y el bottom 10 del resumen se eligen por la diferencia en puntos (§9.6); el top se muestra después por la variación en %, que entre empresas que ya llegan a 16 puntos sirve para ver qué subida es grande respecto a su punto de partida.
 - **Formato y redondeo.** Siempre con un decimal, en tanto por cien y con redondeo comercial (`+3,0 %`).
 
 ### 9.5. Tabla de detalle (HTML adjunto)
@@ -498,9 +498,9 @@ La leyenda, encima de la tabla, dice:
 - **`EMPRESAS:`** `total=` tickers pedidos, cuántos tienen puntos y cuántos no tienen ficha en Finviz; si los hay, cuántos no se llegaron a pedir.
 - **`PUNTUACIONES:`**
   - remite al HTML adjunto para el detalle;
-  - mínimo, media, máximo y desviación típica (muestral) de la última ejecución;
-  - cuántas empresas tienen 16 puntos o más;
-  - **Top 10 que más suben y Bottom 10 que más bajan** entre la última y la penúltima ejecución, cada uno con su tabla debajo (ticker, puntos antes, puntos ahora, diferencia y %). Solo entran las empresas con dato en las dos, ordenadas por la diferencia en puntos (§9.4). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar".
+  - mínimo, media, máximo y desviación típica (muestral) de la última ejecución, **solo de las empresas con 16 puntos o más** (las solventes, §7.6), con cuántas son y de cuántas con puntos: `En la última ejecución (sólo empresas >= 16 puntos): Mínimo …, media …, máximo …, desviación típica … (439 empresas tienen >=16 puntos, de 2558 empresas disponibles).`;
+  - cuántas empresas tienen 16 puntos o más, con la nota `--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya.`: por debajo del umbral la empresa no es candidata y su evolución no se sigue en el resumen (sí en el adjunto);
+  - **Top 10 que más suben y que ahora tienen >=16 puntos** y **Bottom 10 que más bajan y que continúan con >=16 puntos**, entre la última y la penúltima ejecución, cada uno con su tabla debajo (ticker, puntos antes, puntos ahora, diferencia y %). Solo entran las empresas con dato en las dos y con 16 puntos o más en la última: el top recoge las que siguen siendo solventes o lo acaban de ser, y el bottom las solventes que se debilitan sin haber caído todavía del umbral. Las 10 filas se eligen por la diferencia en puntos (§9.4); el top se muestra por la variación en % descendente y el bottom de la que más baja en puntos a la que menos. El ticker enlaza a la ficha de la empresa en Finviz (`https://finviz.com/stock?t=<ticker>&p=w`). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar".
 - **`CORRELACIÓN "PUNTUACIÓN VS PRECIO":`** el estudio de §9.7.
 - **`ESPACIO EN DISCO:`**
   - la carpeta de datos del proceso (estados, informes y logs);
