@@ -29,7 +29,8 @@ y precio en MariaDB y envia un email. Sigue el stack por defecto y el de
 bolsa:
 
 - **Python 3.11** con **Conda** (entorno `finvizanalysis`, `entorno.yml`).
-- **MariaDB** (schema `finvizanalysis`, tabla `solvencia`).
+- **MariaDB** (schema `finvizanalysis`, tablas `solvencia` y, en el modo UE,
+  `solvencia_ue`).
 - **Sin FastAPI, uvicorn ni React**: no hay aplicacion web propia; la unica
   interfaz es la web estatica y el email.
 - **Tests**: pytest (`tests/test_*.py`).
@@ -67,4 +68,6 @@ No se crean otros ficheros `.md` explicativos ademas de estos tres.
 
 - `mejoras.json` — mejoras implementadas, pendientes y descartadas, con su
   motivo, coste e impacto estimados (mismo formato que el de bolsa). Ahi esta
-  el modo UE (`?mercado=ue`, mejoras FA-UE*), aun sin implementar.
+  el modo UE (`?mercado=ue`, mejoras FA-UE*): FA-UE implementada el
+  2026-12-13 (`docs/yahoo_ue.js`, `config/configuracion_ue.yml`, tabla
+  `solvencia_ue`); `docs/yahoo_ue.js` tambien va en ASCII puro.

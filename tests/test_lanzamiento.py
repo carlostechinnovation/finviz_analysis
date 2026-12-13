@@ -30,11 +30,11 @@ def config(tmp_path, log_restaurado):
 
 
 def _lanzar(config, repo, lector, ahora=None):
-    principal.configurar_log(config, principal.LOG_LANZAMIENTO)   # como main()
+    principal.configurar_log(config, principal.nombre_log(config, "lanzamiento"))   # como main()
     return principal.lanzamiento(config, ARGS, ahora or dt.datetime.now(), lector=lector, repo=repo)
 
 
-def _log(config, nombre=registro.PREFIJO_LOG) -> str:
+def _log(config, nombre=None) -> str:
     return registro.ruta_log(config, nombre).read_text(encoding="utf-8")
 
 
@@ -50,7 +50,7 @@ def test_ciclo_nuevo_y_al_dia_siguiente_nada(config):
     lector2 = LectorFalso(DATOS)
     assert _lanzar(config, repo, lector2, dt.datetime.now() + dt.timedelta(days=1)) == 0
     assert lector2.llamadas == [] and _log(config) == texto       # el log del ciclo no se toca
-    assert "Decision: NADA" in _log(config, principal.LOG_LANZAMIENTO)
+    assert "Decision: NADA" in _log(config, principal.nombre_log(config, "lanzamiento"))
 
 
 def test_reanuda_tras_un_corte_y_sigue_el_log(config):
@@ -74,4 +74,14 @@ def test_error_en_el_ciclo_deja_la_marca_y_se_reanuda(config):
     assert _lanzar(config, repo, LectorFalso(DATOS)) == 1
     texto = _log(config)
     assert "FileNotFoundError" in texto and texto.strip().endswith(registro.linea_error(dt.date.today()))
-    assert "Decision: REANUDAR" in _log(config, principal.LOG_LANZAMIENTO)
+    assert "Decision: REANUDAR" in _log(config, principal.nombre_log(config, "lanzamiento"))
+
+
+def test_modo_ue_usa_sus_propios_logs(config):
+    """Con rutas.prefijo_log (modo UE) el ciclo y la decision van a finvizanalysis_ue*.log."""
+    config.datos["rutas"]["prefijo_log"] = "finvizanalysis_ue"
+    assert _lanzar(config, RepositorioMemoria(), LectorFalso(DATOS)) == 0
+    logs = config.ruta("dir_logs")
+    assert (logs / "finvizanalysis_ue.log").exists() and (logs / "finvizanalysis_ue_lanzamiento.log").exists()
+    assert not (logs / "finvizanalysis.log").exists()
+    assert registro.linea_fin(dt.date.today(), "sin email (--sin-email)") in _log(config)

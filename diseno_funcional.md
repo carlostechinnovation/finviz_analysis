@@ -454,7 +454,7 @@ El adjunto empieza con tres líneas:
 
 - `PROYECTO:` el nombre del proyecto;
 - `EJECUCIÓN:` el periodo, de la primera a la última descarga de empresa, en formato `dd-mmm-aaaa hh:mm` (p. ej. `de 27-nov-2026 23:00 a 28-nov-2026 04:54`);
-- `OBJETIVO:` "Almacenar puntos de solvencia de todas las empresas de Russell 3000."
+- `OBJETIVO:` "Almacenar puntos de solvencia de todas las empresas de Russell 3000." (el del modo UE, en §10.6).
 
 Debajo van la leyenda, un buscador y la tabla de detalle, con una fila por empresa:
 
@@ -467,13 +467,13 @@ Se ordena por `diff_last_week` de mayor a menor, con las celdas vacías al final
 
 Colores, con escalas secuenciales y divergentes de un solo tono según ColorBrewer [26]:
 
-- **Puntos de 16 o más:** escala de verdes, más intensa cuantos más puntos, del umbral al máximo teórico de 26,31 (§7.1). La escala es fija para que un color signifique lo mismo todas las semanas.
+- **Puntos de 16 o más:** escala de verdes, más intensa cuantos más puntos, del umbral al máximo teórico de 26,31 (§7.1; 25,01 en el modo UE, §10.5). La escala es fija para que un color signifique lo mismo todas las semanas.
 - **Puntos por debajo de 16:** fondo gris claro, sin el sufijo `(poco)` de la web (§7.6). El umbral es el mismo: 16 exacto ya va en verde. El sufijo sobra en la tabla: el propio número dice si está por debajo de 16, así que el color no es la única forma de leer el dato [27], y sin él la columna es más estrecha.
 - **`diff_*`:** rojos si son negativos y verdes si son positivos, más intensos cuanto mayor es |diff|, con saturación en ±100 %. El texto pasa a blanco sobre los fondos oscuros para mantener el contraste [27].
 
 La leyenda, encima de la tabla, dice:
 
-- "Puntos: gris si < 16; escala de verdes >= 16. Máximo teórico: 26,31".
+- "Puntos: gris si < 16; escala de verdes >= 16. Máximo teórico: 26,31" (25,01 en el modo UE).
 - "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, 1, 3, 6, 9 y 12 meses. Colores rojo a verde."
 - "Correlación "puntos vs precio": rho de Spearman entre la variación SEMANAL de los puntos y la del precio la SEMANA SIGUIENTE. Requiere tener datos de al menos 8 semanas."
 
@@ -483,7 +483,7 @@ La leyenda, encima de la tabla, dice:
 
 ### 9.6. Resumen ejecutivo (cuerpo del email)
 
-**Asunto:** `SOLVENCIA - <mercado> - Puntos <empresas con puntos> empresas (<fecha del ciclo>)`, p. ej. `SOLVENCIA - EEUU - Puntos 2565 empresas (27-nov-2026)`. El mercado (`EEUU`, o `UE` cuando exista el modo UE) dice de qué universo es el informe. Si el proceso falla, el aviso lleva el asunto `SOLVENCIA - <mercado> - ERROR en el proceso de solvencia`.
+**Asunto:** `SOLVENCIA - <mercado> - Puntos <empresas con puntos> empresas (<fecha del ciclo>)`, p. ej. `SOLVENCIA - EEUU - Puntos 2565 empresas (27-nov-2026)`. El mercado (`EEUU` o `UE`, §10.6) dice de qué universo es el informe. Si el proceso falla, el aviso lleva el asunto `SOLVENCIA - <mercado> - ERROR en el proceso de solvencia`.
 
 **Cuerpo.** Va en secciones `TÍTULO: texto`, cada una con sus viñetas, y en este orden:
 
@@ -495,12 +495,12 @@ La leyenda, encima de la tabla, dice:
   - duración total, con el número de lotes;
   - estadísticas de los lotes de 100: duración mínima, media, máxima y desviación típica;
   - número de lotes con bloqueo del proxy.
-- **`EMPRESAS:`** `total=` tickers pedidos, cuántos tienen puntos y cuántos no tienen ficha en Finviz; si los hay, cuántos no se llegaron a pedir.
+- **`EMPRESAS:`** `total=` tickers pedidos, cuántos tienen puntos y cuántos no tienen ficha en Finviz (en Yahoo, en el modo UE); si los hay, cuántos no se llegaron a pedir.
 - **`PUNTUACIONES:`**
   - remite al HTML adjunto para el detalle;
   - mínimo, media, máximo y desviación típica (muestral) de la última ejecución, **solo de las empresas con 16 puntos o más** (las solventes, §7.6), con cuántas son y de cuántas con puntos: `En la última ejecución (sólo empresas >= 16 puntos): Mínimo …, media …, máximo …, desviación típica … (439 empresas tienen >=16 puntos, de 2558 empresas disponibles).`;
   - cuántas empresas tienen 16 puntos o más, con la nota `--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya.`: por debajo del umbral la empresa no es candidata y su evolución no se sigue en el resumen (sí en el adjunto);
-  - **Top 10 que más suben y que ahora tienen >=16 puntos** y **Bottom 10 que más bajan y que continúan con >=16 puntos**, entre la última y la penúltima ejecución, cada uno con su tabla debajo (ticker, puntos antes, puntos ahora, diferencia y %). Solo entran las empresas con dato en las dos y con 16 puntos o más en la última: el top recoge las que siguen siendo solventes o lo acaban de ser, y el bottom las solventes que se debilitan sin haber caído todavía del umbral. Las 10 filas se eligen por la diferencia en puntos (§9.4); el top se muestra por la variación en % descendente y el bottom de la que más baja en puntos a la que menos. El ticker enlaza a la ficha de la empresa en Finviz (`https://finviz.com/stock?t=<ticker>&p=w`). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar".
+  - **Top 10 que más suben y que ahora tienen >=16 puntos** y **Bottom 10 que más bajan y que continúan con >=16 puntos**, entre la última y la penúltima ejecución, cada uno con su tabla debajo (ticker, puntos antes, puntos ahora, diferencia y %). Solo entran las empresas con dato en las dos y con 16 puntos o más en la última: el top recoge las que siguen siendo solventes o lo acaban de ser, y el bottom las solventes que se debilitan sin haber caído todavía del umbral. Las 10 filas se eligen por la diferencia en puntos (§9.4); el top se muestra por la variación en % descendente y el bottom de la que más baja en puntos a la que menos. El ticker enlaza a la ficha de la empresa en Finviz (`https://finviz.com/stock?t=<ticker>&p=w`), o en Yahoo en el modo UE (§10.6). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar".
 - **`CORRELACIÓN "PUNTUACIÓN VS PRECIO":`** el estudio de §9.7.
 - **`ESPACIO EN DISCO:`**
   - la carpeta de datos del proceso (estados, informes y logs);
@@ -537,6 +537,104 @@ La leyenda, encima de la tabla, dice:
 - **La puntuación evoluciona con la web.** Si cambian los pesos de §7, las series antes y después del cambio no son comparables. Habría que anotar la fecha del cambio al interpretar los `diff_*`.
 - **Precio de Finviz.** Es el último cotizado que muestra la ficha, sin ajustar por dividendos. La rentabilidad semanal de las empresas que reparten dividendo se infravalora ligeramente en la semana del pago.
 - **Correlación no es causalidad.** Una relación predictiva positiva diría que la puntuación anticipa el precio, no que lo cause. Con pocas semanas por empresa el estudio tiene poca potencia: que no se detecte relación no prueba que no exista.
+
+## 10. Modo UE (`?mercado=ue`)
+
+Finviz solo cubre acciones de EE. UU. El **modo UE** aplica la misma puntuación de solvencia a las empresas europeas de [BOLSA UE](https://github.com/carlostechinnovation/bolsa) y responde a las mismas dos preguntas que en EE. UU.: "¿por qué esta empresa no sale?" (la web, con `?mercado=ue`) y "¿cómo evoluciona la solvencia de todas?" (el proceso semanal con `config/configuracion_ue.yml`). Sin el parámetro, o con `?mercado=eeuu`, la web es exactamente la de siempre. Un valor desconocido avisa y usa EE. UU.
+
+Decisiones del propietario (2026-12-02 y 2026-12-13):
+
+- **Mismo repositorio y misma lógica.** Filtros, pesos, tramos, dilución, orden, sectores y cola del proxy son los de `docs/logica.js`. Solo cambia la **fuente de la ficha**: Finviz y SEC EDGAR en EE. UU., Yahoo en la UE. Las dos fuentes entregan la ficha con las mismas etiquetas que la de Finviz (P/E, Debt/Eq, LT Debt/Eq…), así que la puntuación, la escala de color y las marcas `data-*` que leen bolsa y el proceso semanal no cambian.
+- **Mismos pesos y mismo umbral de 16 puntos** en esta primera versión, con una revisión tras unos 8 ciclos (FA-UE-CALIBRACION en `mejoras.json`, §10.7).
+- **Ningún dato se publica.** Como con Finviz, cada navegador pide los datos de Yahoo a través de `r.jina.ai`; en el repositorio solo está la tabla de sectores (§10.4), que se genera del universo de bolsa.
+
+Por qué tiene sentido trasladar la puntuación sin reestimarla:
+
+- Las regularidades de las acciones de EE. UU. (tamaño, valor, momento) aparecen también en Europa [45][46].
+- El apalancamiento, la liquidez y la rentabilidad operativa predicen la insolvencia con independencia del mercado [12][13].
+- La emisión de acciones predice peores rentabilidades también fuera de EE. UU., en 41 países [47], así que el veto por dilución (§7.5) conserva su fundamento.
+- Un modelo lineal con pesos de criterio experto funciona casi tan bien como uno estimado [8]. Lo que no se sabe todavía es si el umbral de 16 corta en el mismo sitio de la distribución europea (§10.5).
+
+### 10.1. Universo: los 6 índices de BOLSA UE
+
+Las empresas del **DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX** (195 en `permanentes/indices_ue.csv`, el mismo fichero de bolsa, copiado fuera de git como el del Russell 3000). Es el mismo universo que el FUTURO UE de bolsa, así que las dos series se pueden cruzar. Los tickers llevan el sufijo de Yahoo (`SAP.DE`, `ITX.MC`, `ENEL.MI`, `OMV.VI`…).
+
+Se descartó un universo más amplio (MDAX, SBF 120, STOXX Europe 600) para la primera versión: triplicaría la duración, añadiría empresas pequeñas con huecos en Yahoo y, en el STOXX 600, otras divisas con umbrales pensados en dólares (FA-UE-UNIVERSO-AMPLIO).
+
+### 10.2. Fuente: tres peticiones a Yahoo por empresa
+
+| Petición | Qué trae | Para qué |
+|---|---|---|
+| Gráfico diario de 5 años, con dividendos y *splits* | Velas, precio y *splits* | Precio, criterios técnicos y ajuste de la dilución |
+| Series fundamentales (3 años, trimestrales y anuales) | Balance, ingresos, beneficio bruto y acciones ordinarias | LT Debt/Eq, Gross Margin y dilución |
+| Página de estadísticas clave | Ratios ya calculados por Yahoo | Market Cap, P/E, P/S, márgenes, Debt/Eq, Current Ratio… |
+
+En EE. UU. una empresa cuesta de 2 a 4 peticiones; aquí siempre 3, porque la dilución reutiliza las series y el gráfico de la ficha. Cuando Yahoo ya publica un ratio calculado se toma tal cual; solo se calculan los que no publica (FA-UE).
+
+**Empresa sin ficha.** Una empresa sale "sin ficha" (0 puntos, como en EE. UU.) si Yahoo no conoce el ticker o si su página de estadísticas trae menos de 6 de los 15 datos que se leen. Lo segundo es real: Yahoo no publica los fundamentales de Michelin (`ML.PA`) y, sin esa regla, la empresa salía con unos pocos puntos de criterios técnicos que parecían una puntuación. La celda dice el motivo ("Yahoo no publica los fundamentales de la empresa (N de 15 estadísticas clave con dato)").
+
+### 10.3. La ficha UE, filtro a filtro
+
+Las definiciones de lo que se calcula son las mismas que usa bolsa en `ratios_ue.py`, para que una empresa no tenga un RSI en un proyecto y otro distinto en el otro.
+
+| Campo | De dónde sale en la UE |
+|---|---|
+| Market Cap, P/E, Forward P/E, P/S, EV/Sales, Oper. Margin, Current Ratio, Shs Float, Book/sh | Estadísticas clave de Yahoo, tal cual |
+| Debt/Eq | Estadísticas clave (*Total Debt/Equity*), que Yahoo da en %: se divide entre 100 |
+| Inst Own | *% Held by Institutions* de Yahoo |
+| LT Debt/Eq | Deuda a largo plazo con arrendamientos (si no hay, deuda a largo plazo) / patrimonio neto (si no hay, el de los accionistas comunes), del último balance |
+| Gross Margin | Beneficio bruto / ingresos, de los últimos 12 meses. Si son iguales (bancos y aseguradoras, que no tienen coste de ventas) es N/A, no un 100 % |
+| EPS Y/Y TTM | Aproximación: crecimiento interanual del beneficio del último trimestre (*Quarterly Earnings Growth (yoy)*). El TTM interanual necesita 8 trimestres y Yahoo da 5 |
+| Short Float | Sin dato en Europa: N/A, vale 0 (FA-UE-CORTOS) |
+| Price | Último cierre del gráfico |
+| SMA20 | Distancia del precio a la media de los últimos 20 cierres |
+| RSI (14) | Wilder [52], con su media exponencial de factor 1/14 |
+| ATR (14) | Media simple del rango verdadero de las últimas 14 sesiones |
+| Rel Volume | Volumen de la última sesión / media de las últimas 63 |
+| 52W Low | Distancia al mínimo de las últimas 252 sesiones |
+| Perf Half Y, Perf 3Y | Rentabilidad de 126 y de 756 sesiones |
+| Dilución | Acciones ordinarias de hoy frente a las de hace unos 12 meses (§10.4) |
+
+Las velas sin cierre se descartan antes de calcular: Yahoo publica a veces una vela del día en curso con el cierre vacío, que en bolsa ya hizo perder subgrupos enteros.
+
+### 10.4. Dilución y sectores
+
+**Dilución.** Sustituye a SEC EDGAR (§6). Se compara el número de acciones ordinarias del último dato con el de hace unos 12 meses, con el mismo cálculo de `calculaDilucion`, el mismo umbral del 20 % y el mismo −99 (§7.5). Antes se ajusta la cifra antigua por los *splits* del gráfico: sin ese ajuste, un *split* 2:1 parecería una emisión del 100 %, el falso positivo que en EE. UU. dio IESC. Sin datos suficientes sale "(SIN DATOS: ver a mano)", como en EE. UU. Las emisiones de acciones predicen peores rentabilidades también en Europa [47].
+
+**Sectores.** Los de Yahoo son los de Finviz con un nombre distinto ("Financial Services" es "Financial"), así que el filtro "Excluir sectores" (§7.9) funciona igual. Para no gastar una petición más por empresa, el sector sale de `docs/sectores_ue.csv`, generado del universo de bolsa. Un ticker que no está en él sale como "(desconocido)" y no se oculta. Hoy le falta `ML.PA`, que no tiene sector en el universo de bolsa.
+
+### 10.5. Puntuación, umbral y máximo
+
+- **Mismos pesos y tramos que en EE. UU.** (§7.2 y §7.3).
+- **Máximo teórico: 25,01**, no 26,31. Short Float no tiene dato en Europa y su fila vale 0, así que se pierden sus +1,3 puntos posibles. Por eso la escala de verdes del informe UE (§9.5) llega a 25,01.
+- **Umbral: 16 puntos**, el mismo que en EE. UU. (decisión del propietario, 2026-12-13). En proporción del máximo, 16 sobre 25,01 es más exigente que 16 sobre 26,31: equivale a unos 16,8 en la escala de EE. UU. Es intencionado mientras no haya datos: con el mismo número, las compras UE y EE. UU. de bolsa se pueden comparar sin una conversión que aún no se puede validar.
+- **Primera observación.** En una muestra de 27 empresas del universo leídas el 2026-12-13, todas tuvieron ficha y solo 4 llegaron a 16 (SAP.DE 16,66; ITX.MC 17,12). Es una muestra pequeña, pero apunta a que en Europa pasarán el umbral menos empresas que en EE. UU. (§10.7). No se corrige el umbral sin datos: lo decidirá FA-UE-CALIBRACION.
+
+### 10.6. Proceso semanal UE
+
+Es el mismo proceso de §9 con `--config config/configuracion_ue.yml`. Comparte el código y cambia solo la configuración:
+
+- **Universo:** el de §10.1, unas 195 empresas en 2 lotes.
+- **Datos propios:** tabla `finvizanalysis.solvencia_ue` (mismas columnas que `solvencia`), carpeta `C:\finvizanalysis\ue\` y logs `finvizanalysis_ue.log` y `finvizanalysis_ue_lanzamiento.log`. El ciclo se reanuda leyendo las líneas `CICLO` y `TICKER` del log (§9.3), así que los dos mercados no pueden compartirlo.
+- **Email:** `SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)`, con el objetivo "Almacenar puntos de solvencia de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX)". Los tickers enlazan a su ficha de Yahoo. La escala de verdes llega a 25,01 y el umbral es 16.
+- **Duración.** Por la ley de Little [34], 3 · 195 / 18 ≈ 33 min como mínimo, más repescas: unos 35-45 min por ciclo. La espera máxima por lote es `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min.
+
+**Calendario: lanzamiento diario a las 12:00 (hora de Madrid) y ciclo en sábado.**
+
+- **Cierre del viernes, como en EE. UU.** Las seis bolsas cierran su sesión continua a las 17:30, hora de Madrid [50]. El sábado a las 12:00 todas las empresas se leen con el cierre del viernes, el mismo día de la semana que mide el ciclo de EE. UU. (viernes a las 23:00, §9.3). Así una semana UE y una semana EE. UU. terminan el mismo día.
+- **Sin solaparse en el cupo de `r.jina.ai`, que es por IP.** En el servidor ya hay, entre otras, el FUTURO UE de bolsa (01:00), el FUTURO EE. UU. (06:00), Solana (08:30, de lunes a viernes), los PASADO de bolsa (17:00, el primer sábado y el primer domingo de mes) y el ciclo EE. UU. (viernes 23:00 → sábado hacia las 05:00). A las 12:00 no hay nada, y el tope por lanzamiento es de 3 h: un lanzamiento UE nunca empieza lotes después de las 15:00.
+- **Lanzamiento diario por la misma razón que en EE. UU.** (§9.3): si el sábado se corta, el lanzamiento del día siguiente reanuda. Esas empresas se leen un día laborable a mediodía, con el mercado abierto: su precio es de media sesión. Solo afecta a los ciclos cortados.
+- **El primer ciclo debe empezar en sábado.** Con la tabla vacía, el primer lanzamiento empieza ciclo, y el día de la semana lo fija ese primer ciclo (§9.3). Por eso la tarea se crea con fecha de inicio en sábado (`diseno_informatico.md` §11).
+
+### 10.7. Limitaciones del modo UE
+
+- **Yahoo no tiene API oficial.** Las tres peticiones usan páginas y servicios internos de Yahoo que pueden cambiar de formato o bloquearse sin aviso; bolsa ya depende de ellos para sus velas. La página de estadísticas clave devuelve a veces una página de seguimiento de Yahoo en lugar de los datos (de un 20 a un 33 % de las veces en las pruebas). Es transitorio y se reintenta, pero alarga el ciclo.
+- **Aproximaciones.** EPS Y/Y TTM es el crecimiento de un solo trimestre, más ruidoso que el TTM de Finviz. Inst Own es el *% Held by Institutions* de Yahoo, que en las empresas europeas sale bajo (muchas tienen accionistas de control, familias o Estados, que no son "instituciones"), así que el criterio suele restar.
+- **Umbrales en dólares leídos en euros.** Market Cap < 200.000 M y ATR > 1 están pensados en dólares; en la UE se aplican al importe en euros sin convertir. Con el euro por encima del dólar, el corte de Market Cap es algo más permisivo y el de ATR algo más exigente; afecta a pocas empresas.
+- **NIIF 16.** Las empresas europeas llevan los arrendamientos al balance como deuda [48]. Debt/Eq y LT Debt/Eq salen más altos que en una empresa de EE. UU. comparable con US GAAP, sobre todo en distribución, aerolíneas y telecomunicaciones.
+- **Cuentas semestrales.** Muchas empresas europeas solo publican cuentas cada semestre [49], así que sus ratios contables cambian con menos frecuencia que los de EE. UU.
+- **Sin Short Float.** El máximo baja a 25,01 (§10.5). Las posiciones cortas netas que publican los supervisores desde el 0,5 % del capital [51] darían una cota inferior; es la mejora FA-UE-CORTOS.
+- **Por todo lo anterior, 16 puntos en la UE no son todavía 16 en EE. UU.** Tras unos 8 ciclos se compararán las distribuciones de puntos y de cada ratio por sector, UE frente a EE. UU., y, cuando exista, la rentabilidad a posteriori que medirá bolsa (BOLSA-UE-FINVIZ). Cualquier cambio de pesos o de umbral se aplicará solo con `?mercado=ue` y se anotará su fecha, porque rompe la comparabilidad de la serie.
 
 ## Referencias
 
@@ -627,3 +725,19 @@ La leyenda, encima de la tabla, dice:
 [43] R. Fielding, M. Nottingham y J. Reschke (eds.), *HTTP Caching*, RFC 9111, IETF, junio de 2022, §4.2 ("Freshness").
 
 [44] U.S. Securities and Exchange Commission, 17 CFR § 240.13a-13, *Quarterly reports on Form 10-Q*.
+
+[45] E. F. Fama y K. R. French, "Size, value, and momentum in international stock returns", *Journal of Financial Economics*, 105(3), 2012, pp. 457-472.
+
+[46] K. G. Rouwenhorst, "International Momentum Strategies", *The Journal of Finance*, 53(1), 1998, pp. 267-284.
+
+[47] R. D. McLean, J. Pontiff y A. Watanabe, "Share issuance and cross-sectional returns: International evidence", *Journal of Financial Economics*, 94(1), 2009, pp. 1-17.
+
+[48] International Accounting Standards Board (IASB), *NIIF 16 Arrendamientos*, enero de 2016; adoptada en la UE por el Reglamento (UE) 2017/1986 de la Comisión, de 31 de octubre de 2017.
+
+[49] Directiva 2013/50/UE del Parlamento Europeo y del Consejo, de 22 de octubre de 2013, que modifica la Directiva 2004/109/CE (transparencia) y suprime la obligación de publicar declaraciones intermedias trimestrales.
+
+[50] Horarios de negociación de las bolsas: Deutsche Börse, *Xetra trading hours*; Euronext, *Trading hours* (París, Ámsterdam y Milán); BME, *Horario del mercado continuo*; Wiener Börse, *Trading hours*. Sesión continua hasta las 17:30, hora central europea.
+
+[51] Reglamento (UE) n.º 236/2012 del Parlamento Europeo y del Consejo, de 14 de marzo de 2012, sobre las ventas en corto, art. 6 (publicación de posiciones cortas netas desde el 0,5 % del capital).
+
+[52] J. W. Wilder, *New Concepts in Technical Trading Systems*, Trend Research, 1978.

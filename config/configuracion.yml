@@ -15,6 +15,8 @@ rutas:
   dir_ejecuciones: C:\finvizanalysis\data\ejecuciones   # un JSON de estado por ejecucion (lotes, tiempos)
   dir_informes: C:\finvizanalysis\data\informes         # HTML adjunto y cuerpo del email de cada ejecucion
   dir_logs: C:\finvizanalysis\volatiles\logs
+  # Logs finvizanalysis.log (ciclo) y finvizanalysis_lanzamiento.log (decision diaria); el modo UE usa otro
+  prefijo_log: finvizanalysis
   # Universo: cartera del ETF iShares IWV (Russell 3000). Ruta relativa = desde la raiz del repositorio.
   # No se versiona (.gitignore): ver diseno_informatico.md 10.2 para descargarlo.
   universo_csv: permanentes\russell3000_bruto.csv
@@ -43,6 +45,7 @@ lectura:
   # Repesca: tras la pasada principal, una ronda por pausa (min) solo con los tickers sin ficha
   repesca_pausas_min: [2, 4]
   espera_bloqueo_min: 16      # pausa tras un lote en el que r.jina.ai bloqueo un dominio (~15 min para sus usuarios anonimos)
+  tickers_comprobacion: [AAPL, MSFT]   # los que abre --comprobar
 
 ciclo:
   # Tarea diaria a las 23:00 (hora de Madrid). Cada lanzamiento mira la fecha mas reciente de la tabla:
@@ -69,3 +72,6 @@ email:
   mercado: EEUU
   titulo: finviz_analysis
   objetivo: "Almacenar puntos de solvencia de todas las empresas de Russell 3000."
+  # Ficha enlazada desde cada ticker del cuerpo del email, y nombre de la fuente en los textos
+  url_ficha: "https://finviz.com/stock?t={ticker}&p=w"
+  fuente_ficha: Finviz

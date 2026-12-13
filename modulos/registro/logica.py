@@ -18,7 +18,7 @@ pendiente), NO_LEIDO (la pagina no devolvio la casilla) o ERROR_LOTE.
 import re
 from pathlib import Path
 
-PREFIJO_LOG = "finvizanalysis"
+PREFIJO_LOG = "finvizanalysis"   # rutas.prefijo_log si falta (el modo UE usa finvizanalysis_ue)
 LINEAS_COLA = 10   # "ultimas lineas" en las que se busca la marca de ciclo terminado
 
 GUARDADO, SIN_FICHA, NO_GUARDADO, NO_LEIDO, ERROR_LOTE = (
@@ -28,8 +28,14 @@ _RE_CICLO = re.compile(r"CICLO (?:INICIO|REANUDADO) fecha=(\d{4}-\d{2}-\d{2})")
 _RE_TICKER = re.compile(r"TICKER (\S+) ronda=(\d+) ([A-Z_]+)")
 
 
-def ruta_log(config, nombre: str = PREFIJO_LOG) -> Path:
-    return config.ruta("dir_logs") / f"{nombre}.log"
+def prefijo_log(config) -> str:
+    """Nombre base de los logs: rutas.prefijo_log (finvizanalysis por defecto; finvizanalysis_ue en la UE)."""
+    return str(config.get("rutas.prefijo_log", PREFIJO_LOG) or PREFIJO_LOG).strip()
+
+
+def ruta_log(config, nombre: str | None = None) -> Path:
+    """<dir_logs>/<nombre>.log; sin nombre, el log principal del ciclo (<prefijo_log>.log)."""
+    return config.ruta("dir_logs") / f"{nombre or prefijo_log(config)}.log"
 
 
 # ---------------------------------------------------------------- escritura

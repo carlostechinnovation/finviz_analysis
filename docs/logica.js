@@ -1227,6 +1227,30 @@ function creaCache(almacen, ttlMs, reloj) {
     };
 }
 
+/* -------------------------------------------------------------------------
+   9) MERCADO (?mercado=)
+   eeuu (por defecto): fichas de Finviz y dilucion de SEC EDGAR, lo de
+   siempre. ue: empresas europeas con ficha y dilucion de Yahoo (yahoo_ue.js,
+   mejora FA-UE). La puntuacion, los colores y las marcas data-* son las
+   mismas en los dos.
+   ------------------------------------------------------------------------- */
+const MERCADO_EEUU = "eeuu";
+const MERCADO_UE = "ue";
+const MERCADOS = [MERCADO_EEUU, MERCADO_UE];
+const PARAM_MERCADO = "mercado";
+
+/**
+ * Interpreta el valor del parametro ?mercado= (sin distinguir mayusculas).
+ * @param {string|null} valor Valor del parametro.
+ * @returns {{mercado:string, desconocido:(string|null)}} El mercado
+ *     (MERCADO_EEUU si falta o no se conoce) y el valor desconocido, si lo hubo.
+ */
+function parseaMercado(valor) {
+    const v = String(valor || "").trim().toLowerCase();
+    if (!v) return { mercado: MERCADO_EEUU, desconocido: null };
+    return MERCADOS.includes(v) ? { mercado: v, desconocido: null } : { mercado: MERCADO_EEUU, desconocido: v };
+}
+
 // Guard para poder usar require("./logica.js") desde tests/ con Node, sin
 // afectar al navegador (donde "module" no existe y este bloque no se ejecuta).
 if (typeof module !== "undefined" && module.exports) {
@@ -1251,6 +1275,7 @@ if (typeof module !== "undefined" && module.exports) {
         ordenaTickers, hayVariasEmpresas,
         SECTORES_FINVIZ, nombreSector, extraeSector, parseaSectoresExcluidos, separaPorSector,
         CACHE_TTL_MS, CACHE_PREFIJO, PARAM_SIN_CACHE, CACHE_FICHA, CACHE_DILUCION,
-        claveCache, pideSinCache, minutosDesde, creaCache
+        claveCache, pideSinCache, minutosDesde, creaCache,
+        MERCADO_EEUU, MERCADO_UE, MERCADOS, PARAM_MERCADO, parseaMercado
     };
 }

@@ -19,8 +19,15 @@
    reutilizan durante CACHE_TTL_MS (20 min) sin volver a pedirlas al proxy;
    ?sin_cache obliga a descargarlo todo (ver seccion 8 de logica.js).
 
-   La logica pura (filtros, parseo, calculo de dilucion) vive en logica.js,
-   cargado antes que este fichero, para poder testearla con Node sin DOM.
+   ?mercado=ue (mejora FA-UE): empresas europeas con ticker de Yahoo
+   (SAP.DE, ITX.MC...). La ficha y la dilucion salen de Yahoo (yahoo_ue.js)
+   en vez de Finviz y SEC EDGAR; puntuacion, colores y marcas data-* no
+   cambian. Sin el parametro, o con ?mercado=eeuu, todo es como siempre. Cada
+   mercado es una "fuente" (FUENTE_FINVIZ, FUENTE_YAHOO_UE) con la misma
+   interfaz; FUENTE es la elegida por la URL.
+
+   La logica pura (filtros, parseo, calculo de dilucion) vive en logica.js y
+   yahoo_ue.js, cargados antes que este fichero, para testearla con Node sin DOM.
    Aqui solo queda el DOM, la red (fetch a los proxies) y la orquestacion.
 
    NOTA DE CODIFICACION: este fichero se mantiene en ASCII puro a proposito.
@@ -47,12 +54,27 @@ const VALOR_CUSTOM = "__custom__";
 
 const parametrosURL = new URLSearchParams(location.search);
 
+// Mercado de la URL (?mercado=eeuu|ue). Uno desconocido se avisa en el log y
+// se trata como eeuu.
+const mercadoURL = parseaMercado(parametrosURL.get(PARAM_MERCADO));
+const esMercadoUE = mercadoURL.mercado === MERCADO_UE;
+
 // Precarga el textbox de tickers desde el parametro de URL ?tickers=... (p.ej.
 // el enlace del email resumen de DIIA con su Seleccion del dia) y, si llega,
 // lanza la comparacion automaticamente en cuanto se cargan los screeners
 // (mas abajo), para ver directo la tabla de solvencia sin un clic extra.
 const tickersURL = parametrosURL.get("tickers");
-if (tickersURL) tickerInput.value = tickersURL;
+if (tickersURL) {
+    tickerInput.value = tickersURL;
+} else if (esMercadoUE) {
+    tickerInput.value = "SAP.DE";
+}
+if (esMercadoUE) tickerInput.placeholder = "SAP.DE, ITX.MC, ENEL.MI";
+
+// Rotulo del mercado bajo el titulo (siempre visible: dice de donde salen los datos).
+document.getElementById("mercado").textContent = esMercadoUE
+    ? "Mercado: UE (fichas y diluci\u00f3n de Yahoo; tickers con sufijo de Yahoo, p. ej. SAP.DE)"
+    : "Mercado: EE. UU. (fichas de Finviz y diluci\u00f3n de SEC EDGAR)";
 
 // Subtitulo opcional desde ?escenario=... (p.ej. "BolsaML - 2026-10-03 14:23:05"
 // o "DIIA - 2026-10-03 14:23", que mandan los emails de bolsa y DIIA), para
@@ -115,9 +137,16 @@ const cacheLocal = creaCache(almacenLocal, CACHE_TTL_MS);
 const leerCache = !pideSinCache(parametrosURL);
 cacheLocal.purga();
 
-const NOMBRE_DATO_CACHE = {};
-NOMBRE_DATO_CACHE[CACHE_FICHA] = "ficha de Finviz";
-NOMBRE_DATO_CACHE[CACHE_DILUCION] = "dilucion de SEC EDGAR";
+/**
+ * Clave de la cache local: la de logica.js con el prefijo del mercado, para
+ * que un mismo ticker de EE. UU. y de la UE no compartan entrada.
+ * @param {string} tipo CACHE_FICHA o CACHE_DILUCION.
+ * @param {string} ticker Ticker de la empresa.
+ * @returns {string} Clave sin el prefijo general de la cache.
+ */
+function claveLocal(tipo, ticker) {
+    return FUENTE.prefijoCache + claveCache(tipo, ticker);
+}
 
 /**
  * Dato vigente de la cache para un ticker, o null (o siempre null con ?sin_cache).
@@ -126,7 +155,7 @@ NOMBRE_DATO_CACHE[CACHE_DILUCION] = "dilucion de SEC EDGAR";
  * @returns {{valor:*, guardadoMs:number}|null} Dato guardado.
  */
 function leeDeCache(tipo, ticker) {
-    return leerCache ? cacheLocal.lee(claveCache(tipo, ticker)) : null;
+    return leerCache ? cacheLocal.lee(claveLocal(tipo, ticker)) : null;
 }
 
 /**
@@ -142,15 +171,15 @@ async function conCache(tipo, ticker, descarga) {
     const guardado = leeDeCache(tipo, ticker);
     if (guardado) {
         const minutos = minutosDesde(guardado.guardadoMs, Date.now());
-        logMsg("  [" + ticker + "] [CACHE] " + NOMBRE_DATO_CACHE[tipo] + " descargada a las " +
+        logMsg("  [" + ticker + "] [CACHE] " + FUENTE.nombres[tipo] + " descargada a las " +
                horaLocal(guardado.guardadoMs) + " (" +
                (minutos < 1 ? "hace menos de 1 min" : "hace " + minutos + " min") +
                "); no se vuelve a pedir.");
         return guardado.valor;
     }
     const valor = await descarga(ticker);
-    if (valor && cacheLocal.disponible() && !cacheLocal.guarda(claveCache(tipo, ticker), valor)) {
-        logMsg("  [" + ticker + "] no se pudo guardar la " + NOMBRE_DATO_CACHE[tipo] +
+    if (valor && cacheLocal.disponible() && !cacheLocal.guarda(claveLocal(tipo, ticker), valor)) {
+        logMsg("  [" + ticker + "] no se pudo guardar la " + FUENTE.nombres[tipo] +
                " en la cache local (almacen lleno o bloqueado).");
     }
     return valor;
@@ -502,6 +531,203 @@ async function compruebaDilucion(ticker) {
 }
 
 /* -------------------------------------------------------------------------
+   MODO UE: FICHA Y DILUCION CON YAHOO (yahoo_ue.js)
+   Tres peticiones por empresa: grafico (velas, precio y splits), series de
+   balance y estadisticas clave. Grafico y series los comparten la ficha y la
+   dilucion: se piden una sola vez por comparacion (memoYahoo guarda la
+   PROMESA, como cargaMapeoCIK, para que las dos esperen a la misma).
+   ------------------------------------------------------------------------- */
+let memoYahoo = new Map();
+
+/**
+ * Valida una respuesta JSON de Yahoo a traves del proxy.
+ * @param {string} cuerpo Respuesta del proxy.
+ * @returns {{motivo:string, definitivo?:boolean}|null} null si sirve.
+ */
+function validaJSONYahoo(cuerpo) {
+    const errorDestino = errorDestinoProxy(cuerpo);
+    if (errorDestino) {
+        return { motivo: "Yahoo respondio HTTP " + errorDestino, definitivo: !esReintentable(errorDestino) };
+    }
+    return extraeJSON(cuerpo) ? null : { motivo: "respuesta sin JSON reconocible" };
+}
+
+/**
+ * Valida el grafico: un ticker que Yahoo no conoce es definitivo (HTTP 404
+ * con {"chart":{"error":{"description":"No data found..."}}}).
+ * @param {string} cuerpo Respuesta del proxy.
+ * @returns {{motivo:string, definitivo?:boolean}|null} null si sirve.
+ */
+function validaGraficoYahoo(cuerpo) {
+    const errorYahoo = errorGraficoYahoo(extraeJSON(cuerpo));
+    if (errorYahoo) return { motivo: "Yahoo no reconoce el ticker (" + errorYahoo + ")", definitivo: true };
+    const fallo = validaJSONYahoo(cuerpo);
+    if (fallo) return fallo;
+    return velasYahoo(extraeJSON(cuerpo)).length ? null : { motivo: "grafico de Yahoo sin velas" };
+}
+
+/**
+ * Valida la pagina de estadisticas clave. La pagina de seguimiento que Yahoo
+ * devuelve a veces en su lugar es transitoria: se reintenta. Una empresa de
+ * la que Yahoo no publica fundamentales es definitiva (sin ficha).
+ * @param {string} cuerpo Respuesta del proxy.
+ * @returns {{motivo:string, definitivo?:boolean}|null} null si sirve.
+ */
+function validaEstadisticasYahoo(cuerpo) {
+    const errorDestino = errorDestinoProxy(cuerpo);
+    if (errorDestino) {
+        return { motivo: "Yahoo respondio HTTP " + errorDestino, definitivo: !esReintentable(errorDestino) };
+    }
+    if (!esPaginaEstadisticasYahoo(cuerpo)) return { motivo: "Yahoo devolvio otra pagina en vez de las estadisticas clave" };
+    const est = extraeEstadisticasYahoo(cuerpo);
+    const n = Object.keys(est).length;
+    if (n < MIN_ESTADISTICAS_YAHOO) {
+        return { motivo: "solo " + n + " estadisticas clave reconocidas (" + cuerpo.length + " bytes)" };
+    }
+    const conDato = cuentaEstadisticasConDato(est);
+    if (conDato < MIN_FUNDAMENTALES_YAHOO) {
+        return { motivo: "Yahoo no publica los fundamentales de la empresa (" + conDato +
+                         " de " + n + " estadisticas clave con dato)", definitivo: true };
+    }
+    return null;
+}
+
+/**
+ * Pide una vez por comparacion el grafico y las series de un ticker.
+ * @param {string} ticker Ticker de Yahoo.
+ * @param {function(string)} [alFallar] Recibe el motivo si falla (solo el
+ *     del primer llamante, que es quien lanza la peticion).
+ * @returns {{grafico:Promise<Object|null>, series:Promise<Object|null>}} JSON o null.
+ */
+function datosCompartidosYahoo(ticker, alFallar) {
+    if (!memoYahoo.has(ticker)) {
+        const opciones = { alFallar: alFallar };
+        const json = (texto) => texto === null ? null : extraeJSON(texto);
+        memoYahoo.set(ticker, {
+            grafico: pideAlProxy(urlGraficoYahoo(ticker), ticker + " grafico", PRIORIDAD_FINVIZ,
+                validaGraficoYahoo, opciones).then(json),
+            series: pideAlProxy(urlSeriesYahoo(ticker, Date.now()), ticker + " balance", PRIORIDAD_FINVIZ,
+                validaJSONYahoo, opciones).then(json)
+        });
+    }
+    return memoYahoo.get(ticker);
+}
+
+let promesaSectoresUE = null;
+/**
+ * Carga (una vez) docs/sectores_ue.csv. Si falla, los sectores salen como
+ * "(desconocido)" y la empresa se sigue mostrando.
+ * @returns {Promise<Object<string,string>>} Ticker -> codigo de sector.
+ */
+function cargaSectoresUE() {
+    if (!promesaSectoresUE) {
+        promesaSectoresUE = (async () => {
+            try {
+                const resp = await fetch(FICHERO_SECTORES_UE, { cache: "no-store" });
+                if (!resp.ok) throw new Error("HTTP " + resp.status);
+                return parseaSectoresUE(await resp.text());
+            } catch (e) {
+                logMsg("No se pudo cargar " + FICHERO_SECTORES_UE + " (" + e.message +
+                       "); los sectores saldran como (desconocido).");
+                return {};
+            }
+        })();
+    }
+    return promesaSectoresUE;
+}
+
+/**
+ * Ficha UE del ticker: grafico, series y estadisticas clave de Yahoo con
+ * las etiquetas de Finviz (fichaYahoo). Hacen falta las tres respuestas.
+ * @param {string} ticker Ticker de Yahoo.
+ * @returns {Promise<{datos:Object, validos:number, sector:(string|null)}|null>} Ficha, o null.
+ */
+async function descargaFichaYahoo(ticker) {
+    const alFallar = (motivo) => { motivosFalloFinviz[ticker] = motivo; };
+    const compartidos = datosCompartidosYahoo(ticker, alFallar);
+    const grafico = await compartidos.grafico;
+    if (!grafico) return null;
+    const [series, textoEst] = await Promise.all([
+        compartidos.series,
+        pideAlProxy(urlEstadisticasYahoo(ticker), ticker + " estadisticas", PRIORIDAD_FINVIZ,
+            validaEstadisticasYahoo, { alFallar: alFallar })
+    ]);
+    if (!series) {
+        motivosFalloFinviz[ticker] = motivosFalloFinviz[ticker] || "sin series de balance de Yahoo";
+        return null;
+    }
+    if (textoEst === null) return null;
+    const datos = fichaYahoo(velasYahoo(grafico), seriesYahoo(series), extraeEstadisticasYahoo(textoEst));
+    const validos = cuentaConocidos(datos);
+    const sector = (await cargaSectoresUE())[ticker.toUpperCase()] || null;
+    logMsg("  [" + ticker + "] [OK] " + validos + " campos reconocidos; sector: " +
+           (sector ? nombreSector(sector) : "(desconocido)"));
+    return { datos: datos, validos: validos, sector: sector };
+}
+
+/**
+ * Dilucion UE: acciones ordinarias de Yahoo ajustadas por splits. Nunca lanza.
+ * @param {string} ticker Ticker de Yahoo.
+ * @returns {Promise<Object|null>} Resultado de calculaDilucion, o null.
+ */
+async function compruebaDilucionYahoo(ticker) {
+    try {
+        const compartidos = datosCompartidosYahoo(ticker);
+        const [grafico, series] = await Promise.all([compartidos.grafico, compartidos.series]);
+        if (!grafico || !series) {
+            logMsg("  [" + ticker + "] Dilucion: no se pudieron descargar el grafico o el balance de Yahoo.");
+            return null;
+        }
+        const r = dilucionYahoo(seriesYahoo(series), splitsYahoo(grafico), Date.now());
+        if (!r) {
+            logMsg("  [" + ticker + "] Dilucion: Yahoo no tiene un historico reciente y coherente de " +
+                   "acciones ordinarias (hace falta un dato de hace ~1 a\u00f1o).");
+            return null;
+        }
+        logMsg("  [" + ticker + "] Dilucion (Yahoo, acciones ordinarias): " +
+               r.anterior.val.toLocaleString() + " (" + r.anterior.end + ") -> " +
+               r.actual.val.toLocaleString() + " (" + r.actual.end + ") = " +
+               (r.pct >= 0 ? "+" : "") + r.pct.toFixed(1) + "%");
+        return r;
+    } catch (e) {
+        logMsg("  [" + ticker + "] Dilucion: error inesperado (" + e.message + ")");
+        return null;
+    }
+}
+
+/* -------------------------------------------------------------------------
+   FUENTES POR MERCADO
+   Misma interfaz: nombres de los datos para el log, prefijo de la cache,
+   textos de las filas de dilucion y sector, enlace de la cabecera, descargas
+   y estimacion de peticiones. FUENTE es la del mercado de la URL.
+   ------------------------------------------------------------------------- */
+const FUENTE_FINVIZ = {
+    nombres: { [CACHE_FICHA]: "ficha de Finviz", [CACHE_DILUCION]: "dilucion de SEC EDGAR" },
+    prefijoCache: "",
+    etiquetaDilucion: "Diluci\u00f3n en 1 a\u00f1o (SEC EDGAR)",
+    descripcionSector: "Sector de Finviz (ver \"Excluir sectores\")",
+    urlCabecera: urlFinvizSemanal,
+    descargaFicha: descargaDatos,
+    compruebaDilucion: compruebaDilucion,
+    peticionesEstimadas: peticionesEstimadas,
+    reinicia: () => {}
+};
+
+const FUENTE_YAHOO_UE = {
+    nombres: { [CACHE_FICHA]: "ficha de Yahoo", [CACHE_DILUCION]: "dilucion de Yahoo" },
+    prefijoCache: MERCADO_UE + "|",
+    etiquetaDilucion: "Diluci\u00f3n en 1 a\u00f1o (acciones ordinarias, Yahoo)",
+    descripcionSector: "Sector (tabla del universo UE; ver \"Excluir sectores\")",
+    urlCabecera: urlFichaYahoo,
+    descargaFicha: descargaFichaYahoo,
+    compruebaDilucion: compruebaDilucionYahoo,
+    peticionesEstimadas: peticionesEstimadasYahoo,
+    reinicia: () => { memoYahoo = new Map(); }
+};
+
+const FUENTE = esMercadoUE ? FUENTE_YAHOO_UE : FUENTE_FINVIZ;
+
+/* -------------------------------------------------------------------------
    CARGA DE CSVs
    ------------------------------------------------------------------------- */
 /**
@@ -668,7 +894,7 @@ function pintaCabecera(columnas) {
     const th = ["Filtro", "Condici\u00f3n Screener", "Descripci\u00f3n"]
         .map(t => "<th>" + textoPlano(t) + "</th>")
         .concat(columnas.map(t =>
-            '<th><a href="' + urlFinvizSemanal(t) + '" target="_blank" rel="noopener noreferrer">' +
+            '<th><a href="' + FUENTE.urlCabecera(t) + '" target="_blank" rel="noopener noreferrer">' +
             textoPlano(t) + "</a></th>"))
         .join("");
     resultsThead.innerHTML = "<tr>" + th + "</tr>";
@@ -764,7 +990,7 @@ function celdaDilucion(d) {
  */
 function pintaFilaDilucion(columnas, resultadosPorTicker) {
     anadeFila(
-        ["Diluci\u00f3n en 1 a\u00f1o (SEC EDGAR)", "< " + UMBRAL_DILUCION_PCT + "% de aumento", ""],
+        [FUENTE.etiquetaDilucion, "< " + UMBRAL_DILUCION_PCT + "% de aumento", ""],
         columnas.map(t => celdaDilucion(resultadosPorTicker[t].dilucion)));
 }
 
@@ -801,7 +1027,7 @@ function celdaSector(sector) {
  */
 function pintaFilaSector(columnas, resultadosPorTicker) {
     anadeFila(
-        ["Sector", "", "Sector de Finviz (ver \"Excluir sectores\")"],
+        ["Sector", "", FUENTE.descripcionSector],
         columnas.map(t => celdaSector(resultadosPorTicker[t].sector)));
 }
 
@@ -909,6 +1135,16 @@ function avisaSectoresDesconocidosURL() {
 }
 
 /**
+ * Avisa en el log de un ?mercado= desconocido (se usa eeuu). Se repite en
+ * cada comparacion porque runComparison vacia el log.
+ */
+function avisaMercadoDesconocidoURL() {
+    if (!mercadoURL.desconocido) return;
+    logMsg("AVISO: ?" + PARAM_MERCADO + "=" + mercadoURL.desconocido + " no es un mercado conocido; se usa " +
+           MERCADO_EEUU + ". Validos: " + MERCADOS.join(", ") + ".");
+}
+
+/**
  * Al marcar o desmarcar un sector se recarga la tabla sin descargar nada.
  */
 function cambiaSectoresExcluidos() {
@@ -965,18 +1201,18 @@ function anunciaComparacion(tickers, filtros) {
         logMsg("Cache local: no se lee (?" + PARAM_SIN_CACHE + " en la URL); se descarga todo y se guarda.");
     } else {
         logMsg("Cache local (menos de " + (CACHE_TTL_MS / 60000) + " min): " + fichasEnCache +
-               " ficha(s) de Finviz y " + dilucionesEnCache + " dilucion(es) de SEC EDGAR de " +
-               tickers.length + " ticker(s); no se vuelven a pedir.");
+               " " + FUENTE.nombres[CACHE_FICHA] + " y " + dilucionesEnCache + " " +
+               FUENTE.nombres[CACHE_DILUCION] + " de " + tickers.length + " ticker(s); no se vuelven a pedir.");
     }
-    // Las peticiones de Finviz van primero en la cola (peticionesEstimadas, logica.js).
-    const p = peticionesEstimadas(tickers.length - fichasEnCache, tickers.length - dilucionesEnCache);
+    // Las peticiones de la ficha van primero en la cola (peticionesEstimadas de cada fuente).
+    const p = FUENTE.peticionesEstimadas(tickers.length - fichasEnCache, tickers.length - dilucionesEnCache);
     if (p.max === 0) {
         logMsg("Todo esta en la cache local: no hace falta descargar nada.");
         return;
     }
     logMsg("Tiempo estimado: entre " + minutosEstimados(p.min) + " y " +
            minutosEstimados(p.max) + " minuto(s) (limite del proxy: " +
-           PROXY_MAX_POR_MINUTO + " peticiones/minuto). Las fichas de Finviz van primero.");
+           PROXY_MAX_POR_MINUTO + " peticiones/minuto). Las fichas van primero.");
 }
 
 /**
@@ -988,12 +1224,12 @@ function anunciaComparacion(tickers, filtros) {
  */
 function descargaTicker(ticker, resultadosPorTicker) {
     return Promise.all([
-        conCache(CACHE_FICHA, ticker, descargaDatos).then(r => {
+        conCache(CACHE_FICHA, ticker, FUENTE.descargaFicha).then(r => {
             resultadosPorTicker[ticker].datos = r ? r.datos : null;
             resultadosPorTicker[ticker].sector = r ? r.sector : null;
             repinta();
         }),
-        conCache(CACHE_DILUCION, ticker, compruebaDilucion).then(d => {
+        conCache(CACHE_DILUCION, ticker, FUENTE.compruebaDilucion).then(d => {
             resultadosPorTicker[ticker].dilucion = d;
             repinta();
         })
@@ -1014,7 +1250,8 @@ function anunciaFin(tickers, resultadosPorTicker) {
             const motivo = motivosFalloFinviz[t] || "motivo no registrado";
             (porMotivo[motivo] = porMotivo[motivo] || []).push(t);
         }
-        logMsg("Sin ficha de Finviz: " + fallidos.length + " de " + tickers.length + " ticker(s). Motivos:");
+        logMsg("Sin " + FUENTE.nombres[CACHE_FICHA] + ": " + fallidos.length + " de " + tickers.length +
+               " ticker(s). Motivos:");
         for (const motivo of Object.keys(porMotivo)) {
             logMsg("  - " + motivo + " (" + porMotivo[motivo].length + "): " + porMotivo[motivo].join(", "));
         }
@@ -1026,11 +1263,11 @@ function anunciaFin(tickers, resultadosPorTicker) {
         : "Intentalo de nuevo en unos minutos.";
     if (fallidos.length === tickers.length) {
         logMsg("No se han podido descargar los datos de ningun ticker: el proxy CORS no respondio " +
-               "con la ficha de Finviz. " + reintento);
+               "con la " + FUENTE.nombres[CACHE_FICHA] + ". " + reintento);
         return;
     }
     logMsg("Comparacion finalizada para " + tickers.length + " ticker(s)" +
-           (fallidos.length ? "; " + fallidos.length + " sin ficha de Finviz. " +
+           (fallidos.length ? "; " + fallidos.length + " sin " + FUENTE.nombres[CACHE_FICHA] + ". " +
             (ultimoBloqueo ? reintento : "") : ".").trim());
 }
 
@@ -1046,7 +1283,9 @@ async function runComparison() {
     document.body.dataset.comparacion = "en_curso";
     document.body.dataset.bloqueoProxy = "0";
     log.textContent = "";
+    avisaMercadoDesconocidoURL();
     avisaSectoresDesconocidosURL();
+    FUENTE.reinicia();
     bloqueosAvisados = new Set();
     ultimoBloqueo = null;
     motivosFalloFinviz = {};
@@ -1089,6 +1328,7 @@ compareBtn.addEventListener("click", runComparison);
 ordenEntradaBtn.addEventListener("click", () => seleccionaOrden(ORDEN_ENTRADA));
 ordenPuntosBtn.addEventListener("click", () => seleccionaOrden(ORDEN_PUNTOS));
 sectoresExcluidosEl.addEventListener("change", cambiaSectoresExcluidos);
+avisaMercadoDesconocidoURL();
 avisaSectoresDesconocidosURL();
 loadScreeners().then(() => {
     if (tickersURL) runComparison();

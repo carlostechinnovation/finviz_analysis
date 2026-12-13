@@ -1,7 +1,9 @@
 """
 Proceso de solvencia de finviz_analysis: puntos de todo el Russell 3000 en
 ciclos semanales, con un lanzamiento diario que empieza un ciclo, lo reanuda o
-no hace nada (diseno_informatico.md 6).
+no hace nada (diseno_informatico.md 6). Con --config config/configuracion_ue.yml,
+lo mismo para las empresas de los 6 indices de la zona euro (modo UE, web con
+?mercado=ue; diseno_informatico.md 14).
 
     python principal.py                  lanzamiento diario (decide, ejecuta y, al cerrar el ciclo, email)
     python principal.py --sin-email      lo mismo sin el envio
@@ -35,21 +37,30 @@ from modulos.registro import logica as registro
 from modulos.universo.logica import leer_universo
 
 logger = logging.getLogger("finvizanalysis")
-TICKERS_COMPROBACION = ["AAPL", "MSFT"]
+TICKERS_COMPROBACION = ["AAPL", "MSFT"]   # lectura.tickers_comprobacion si falta
 
 
 PREFIJO_LOG = registro.PREFIJO_LOG
-LOG_LANZAMIENTO = f"{PREFIJO_LOG}_lanzamiento"   # la decision de cada lanzamiento diario
 # Logs de versiones anteriores, uno por fecha: finvizanalysis_AAAA-MM-DD.log
 _LOG_CON_FECHA = re.compile(rf"^{PREFIJO_LOG}_\d{{4}}-\d{{2}}-\d{{2}}\.log$")
 
 
-def configurar_log(config, nombre: str = PREFIJO_LOG, vaciar: bool = True) -> None:
+def nombre_log(config, sufijo: str = "") -> str:
     """
-    Log a consola y a <dir_logs>/<nombre>.log. Con vaciar=True el fichero se
-    vacia al arrancar (modo 'w'); al reanudar un ciclo cortado se llama con
-    vaciar=False y se sigue escribiendo detras. Borra tambien los logs con
-    fecha que dejaban las versiones anteriores.
+    Nombre de un log sin extension: <rutas.prefijo_log>[_<sufijo>], p. ej.
+    finvizanalysis_lanzamiento (la decision de cada lanzamiento diario) o
+    finvizanalysis_ue_lanzamiento en el modo UE.
+    """
+    prefijo = registro.prefijo_log(config)
+    return f"{prefijo}_{sufijo}" if sufijo else prefijo
+
+
+def configurar_log(config, nombre: str | None = None, vaciar: bool = True) -> None:
+    """
+    Log a consola y a <dir_logs>/<nombre>.log (sin nombre, el log principal
+    del ciclo). Con vaciar=True el fichero se vacia al arrancar (modo 'w'); al
+    reanudar un ciclo cortado se llama con vaciar=False y se sigue escribiendo
+    detras. Borra tambien los logs con fecha que dejaban las versiones anteriores.
     """
     manejadores = [logging.StreamHandler(sys.stdout)]
     try:
@@ -66,14 +77,15 @@ def configurar_log(config, nombre: str = PREFIJO_LOG, vaciar: bool = True) -> No
 
 
 def comprobar(config) -> int:
-    """Abre la web con dos tickers como hara la tarea programada. No toca BD ni email."""
+    """Abre la web con dos tickers (lectura.tickers_comprobacion) como hara la tarea programada. No toca BD ni email."""
+    tickers = list(config.get("lectura.tickers_comprobacion") or TICKERS_COMPROBACION)
     lector = crear_lector(config)
-    url = url_lote(config.exigir("web.url"), TICKERS_COMPROBACION)
-    lectura = lector.leer(url, timeout_lote_min(len(TICKERS_COMPROBACION), config.get("lectura")))
+    url = url_lote(config.exigir("web.url"), tickers)
+    lectura = lector.leer(url, timeout_lote_min(len(tickers), config.get("lectura")))
     for p in lectura.puntuaciones.values():
         logger.info("%s: puntos=%s precio=%s sin_ficha=%s dilucion=%s valida=%s",
                     p.ticker, p.puntos, p.precio, p.sin_ficha, p.dilucion, p.valida)
-    ok = lectura.terminada and len(lectura.validas()) == len(TICKERS_COMPROBACION) and \
+    ok = lectura.terminada and len(lectura.validas()) == len(tickers) and \
         all(p.precio is not None for p in lectura.validas())
     logger.info("Comprobacion %s", "CORRECTA" if ok else "FALLIDA (revisa el log)")
     return 0 if ok else 1
@@ -107,7 +119,10 @@ def construir_resumen(config, repo, estado, universo, alias) -> informe.Resumen:
         tamano_dir=tamano_directorio(config.ruta("dir_base")), tamano_tabla=repo.tamano_bytes(),
         umbral=float(p["umbral_puntos"]), maximo=float(p["puntos_maximos"]),
         saturacion=float(p["saturacion_diff_pct"]), top_n=int(p["top_n"]), url_web=config.get("web.url", ""),
-        avisos=avisos, mercado=mercado(config))
+        avisos=avisos, mercado=mercado(config),
+        url_ficha=str(config.get("email.url_ficha", informe.URL_FICHA_FINVIZ) or informe.URL_FICHA_FINVIZ),
+        fuente_ficha=str(config.get("email.fuente_ficha", informe.FUENTE_FICHA_POR_DEFECTO)
+                         or informe.FUENTE_FICHA_POR_DEFECTO))
 
 
 def mercado(config) -> str:
@@ -159,7 +174,7 @@ def solo_email(config, a) -> int:
 def lanzamiento(config, a, ahora: dt.datetime, lector=None, repo=None) -> int:
     """
     Lanzamiento diario (diseno_informatico.md 6.1). La decision se anota en
-    LOG_LANZAMIENTO; el ciclo escribe en el log principal, que solo se vacia al
+    el log <prefijo>_lanzamiento; el ciclo escribe en el log principal, que solo se vacia al
     empezar un ciclo nuevo. lector y repo se inyectan en los tests.
     """
     repo = repo if repo is not None else crear_repositorio(config)
@@ -219,14 +234,14 @@ def main(argv=None) -> int:
         config = cargar_configuracion(a.config, con_secretos=False)
         if a.url:
             config.datos.setdefault("web", {})["url"] = a.url
-        configurar_log(config, f"{PREFIJO_LOG}_comprobar")
+        configurar_log(config, nombre_log(config, "comprobar"))
         return comprobar(config)
 
     config = cargar_configuracion(a.config)
     if a.url:
         config.datos.setdefault("web", {})["url"] = a.url
     crear_directorios(config)
-    configurar_log(config, f"{PREFIJO_LOG}_solo_email" if a.solo_email else LOG_LANZAMIENTO)
+    configurar_log(config, nombre_log(config, "solo_email" if a.solo_email else "lanzamiento"))
     try:
         return solo_email(config, a) if a.solo_email else lanzamiento(config, a, ahora)
     except Exception:

@@ -9,6 +9,8 @@
 <body>
 <h1>Comparador empresas vs screener</h1>
 <h2 id="escenario" class="subtitulo" hidden></h2>
+<!-- Lo rellena app.js segun ?mercado= (eeuu por defecto, o ue). -->
+<p id="mercado" class="mercado"></p>
 
 <div>
   <label for="ticker">Ticker de empresas </label>
@@ -43,6 +45,7 @@
 <pre id="log"></pre>
 
 <script src="logica.js"></script>
+<script src="yahoo_ue.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,73 @@
+# ---------------------------------------------------------------
+#  finviz_analysis - Proceso de solvencia, MODO UE (mejora FA-UE)
+#
+#  El mismo principal.py con --config config/configuracion_ue.yml:
+#  empresas de los 6 indices de BOLSA UE (DAX, CAC 40, IBEX 35,
+#  FTSE MIB, ATX y AEX), puntuadas por la web con ?mercado=ue (ficha y
+#  dilucion de Yahoo). Datos, logs, tabla y asunto propios: los dos
+#  mercados nunca mezclan sus lineas CICLO/TICKER ni sus filas.
+#
+#  Este fichero SE VERSIONA y el repositorio es PUBLICO:
+#  aqui NUNCA va una credencial ni un correo personal.
+#
+#  Significado de cada clave: diseno_informatico.md secciones 10 y 14.2
+#  (las mismas que config/configuracion.yml; aqui solo cambian valores).
+# ---------------------------------------------------------------
+
+rutas:
+  dir_base: C:\finvizanalysis\ue
+  dir_ejecuciones: C:\finvizanalysis\ue\data\ejecuciones
+  dir_informes: C:\finvizanalysis\ue\data\informes
+  dir_logs: C:\finvizanalysis\ue\volatiles\logs
+  # Logs finvizanalysis_ue.log (ciclo) y finvizanalysis_ue_lanzamiento.log (decision diaria)
+  prefijo_log: finvizanalysis_ue
+  # Universo: copia de bolsa/permanentes/indices_ue.csv (195 empresas). No se versiona (.gitignore)
+  universo_csv: permanentes\indices_ue.csv
+  dir_secretos: C:\bolsa\secretos\secretos.yml
+
+bd:
+  database: finvizanalysis   # mismo schema que EE. UU.
+  tabla: solvencia_ue        # tabla propia, mismas columnas que solvencia
+
+web:
+  url: "https://carlostechinnovation.github.io/finviz_analysis/?mercado=ue"
+
+lectura:
+  lector: playwright
+  tamano_lote: 100
+  # Con 3 peticiones por empresa: 33 min para un lote de 100 (diseno_funcional.md 10.6)
+  timeout_min: 20
+  timeout_factor: 2
+  timeout_max_min: 60
+  proxy_peticiones_por_minuto: 18     # PROXY_MAX_POR_MINUTO de docs/logica.js
+  proxy_peticiones_max_por_ticker: 3  # grafico + balance + estadisticas de Yahoo (PETICIONES_FICHA_YAHOO)
+  repesca_pausas_min: [2, 4]
+  espera_bloqueo_min: 16
+  tickers_comprobacion: [SAP.DE, ITX.MC]   # los que abre --comprobar
+
+ciclo:
+  # Tarea diaria a las 12:00 (hora de Madrid): el ciclo cae en sabado, con la vela del viernes ya
+  # completa en Yahoo y sin coincidir con el ciclo de EE. UU. (viernes 23:00 - sabado ~05:00) en el
+  # cupo de r.jina.ai (diseno_informatico.md 11)
+  dias: 7
+  duracion_max_horas: 3       # acaba antes de las 15:00, lejos de los PASADO de bolsa de las 17:00
+
+analisis:
+  umbral_puntos: 16           # el mismo que EE. UU. en la v1 (revision tras ~8 ciclos: FA-UE-CALIBRACION)
+  puntos_maximos: 25.01       # sin Short Float (N/A en la UE, 0 puntos): 26,31 - 1,30 (diseno_funcional.md 10.5)
+  saturacion_diff_pct: 100
+  tolerancia_dias: 6
+  top_n: 10
+  correlacion:
+    min_pares: 8
+    max_hueco_dias: 10
+    alfa_fdr: 0.05
+
+email:
+  activar: true
+  mercado: UE
+  titulo: finviz_analysis
+  objetivo: "Almacenar puntos de solvencia de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX)."
+  # Ficha enlazada desde cada ticker del cuerpo del email, y nombre de la fuente en los textos
+  url_ficha: "https://finance.yahoo.com/quote/{ticker}/"
+  fuente_ficha: Yahoo

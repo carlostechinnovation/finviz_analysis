@@ -6,6 +6,7 @@ El proyecto tiene dos partes:
 
 - **La web (`docs/`)**: todo se ejecuta **en el navegador**, sin servidor propio, base de datos ni claves de API. Es una web estática publicable tal cual en GitHub Pages. Esta sección y las §2–§5 la describen.
 - **El proceso semanal de solvencia** (el resto del código: `principal.py`, `modulos/`, `sql/`…): Python con MariaDB y email, en el servidor Windows. Abre la web publicada con un navegador sin ventana para todo el Russell 3000 y guarda cada semana puntos y precio. Se describe en las §6–§13.
+- **El modo UE** (`?mercado=ue` en la web, `config/configuracion_ue.yml` en el proceso): lo mismo para las empresas europeas de BOLSA UE, con la ficha construida con datos de Yahoo en vez de Finviz y SEC EDGAR. Se describe en la §14; las §1–§13 describen EE. UU. y la §14 solo lo que cambia.
 
 ```
 navegador  --fetch-->  https://r.jina.ai/https://finviz.com/quote.ashx?t=TICKER
@@ -21,6 +22,11 @@ navegador  --fetch-->  https://r.jina.ai/https://data.sec.gov/api/xbrl/companyco
                               |
                               +--> devuelve el JSON de SEC EDGAR (envuelto en metadatos
                                    de r.jina.ai, ver logica.js:extraeJSON)
+
+modo UE (§14): en lugar de las dos anteriores, tres peticiones a Yahoo por empresa
+navegador  --fetch-->  https://r.jina.ai/https://query1.finance.yahoo.com/v8/finance/chart/TICKER?...
+navegador  --fetch-->  https://r.jina.ai/https://query2.finance.yahoo.com/ws/fundamentals-timeseries/...
+navegador  --fetch-->  https://r.jina.ai/https://finance.yahoo.com/quote/TICKER/key-statistics/
 ```
 
 - **Por qué un proxy**: GitHub Pages no puede llamar a `finviz.com` ni a `data.sec.gov` directamente por CORS (comprobado: `data.sec.gov` no devuelve `Access-Control-Allow-Origin` en sus respuestas JSON), y no hay backend propio. Se usa `r.jina.ai`, que renderiza la página en su servidor y la devuelve con CORS abierto. **Timeout de 30 s** por llamada (`TIMEOUT_MS` en `app.js`).
@@ -45,13 +51,16 @@ docs/                            <- raiz publicada en GitHub Pages
 ├── index.html                   formulario (con el fieldset "Excluir sectores"), botones de orden + tabla de
 │                                 resultados (cabecera dinamica)
 ├── logica.js                    logica pura: filtros, parseo, dilucion, puntuacion, orden, exclusion de
-│                                 sectores y cache local con caducidad (sin DOM ni red)
-├── app.js                       DOM, descarga (fetch a los proxies), cache en localStorage y
-│                                 orquestacion multi-ticker
+│                                 sectores, cache local con caducidad y mercado (?mercado=) (sin DOM ni red)
+├── yahoo_ue.js                  logica pura del modo UE: URL y lectura de Yahoo, indicadores y ficha con
+│                                 etiquetas de Finviz (§14)
+├── app.js                       DOM, descarga (fetch a los proxies), cache en localStorage,
+│                                 orquestacion multi-ticker y fuentes FUENTE_FINVIZ / FUENTE_YAHOO_UE (§14.1)
 ├── style.css                    estilos (ok-1..4 / nok-1..4 / critico / na / dilucion-alerta, filas y botones de orden,
 │                                 casillas de "Excluir sectores")
 ├── urls_screeners_finviz.csv    screeners predefinidos   (SCREENER|URL)
-└── descripcion_filtros.csv      glosario de campos Finviz (FILTRO|DESCRIPCION)
+├── descripcion_filtros.csv      glosario de campos Finviz (FILTRO|DESCRIPCION)
+└── sectores_ue.csv              sector de cada empresa del modo UE (TICKER|SECTOR), generado (§14.3)
 tests/
 ├── logica.test.js               tests de parseo, dilucion y cola del proxy (docs/logica.js)
 ├── cache.test.js                tests de la cache local (caducidad a los 20 min, purga, almacen lleno o
@@ -60,8 +69,9 @@ tests/
                                   puntuacion, sufijo "(poco)", escala de color y orden de columnas,
                                   mas comprobaciones estaticas de index.html / app.js / style.css
                                   (dilucion sin datos en rojo, marcas data-* de lectura automatica)
-└── sectores.test.js             tests de la exclusion de sectores (lista de sectores, extraeSector,
-                                  ?excluir_sectores=, separaPorSector) y comprobaciones estaticas
+├── sectores.test.js             tests de la exclusion de sectores (lista de sectores, extraeSector,
+│                                 ?excluir_sectores=, separaPorSector) y comprobaciones estaticas
+└── yahoo_ue.test.js             tests de docs/yahoo_ue.js (modo UE, §14.5)
 package.json                     solo para poder correr "npm test" (sin dependencias)
 README.md                        resumen para la portada de GitHub
 diseno_funcional.md              este documento hermano: el porque (con referencias)
@@ -79,9 +89,11 @@ actualizar_entorno.py            crea/actualiza el entorno conda e instala Chrom
 entorno.yml                      dependencias del entorno conda
 pyproject.toml                   configuracion de pytest
 config/configuracion.yml         configuracion versionada, sin secretos (§10)
+config/configuracion_ue.yml      la del modo UE: mismas claves, otros valores (§14.2)
 modulos/
 ├── configuracion/               configuracion.yml + secretos.yml
-├── universo/                    cartera de iShares IWV -> tickers del Russell 3000
+├── universo/                    cartera de iShares IWV -> tickers del Russell 3000; indices_ue.csv de
+│                                 bolsa -> tickers UE; sectores_ue.py genera docs/sectores_ue.csv (§14.3)
 ├── lector/                      interfaz Lector, LectorPlaywright y Chromium dentro del entorno
 ├── ejecucion/                   decision diaria, lotes, tope del lanzamiento, repesca y estado JSON
 ├── registro/                    traza del ciclo en el log (CICLO ..., TICKER ...), §6.3
@@ -92,24 +104,26 @@ modulos/
 ├── espacio/                     tamano en disco
 └── entorno/                     progreso de actualizar_entorno.py (pasos, latido, solver libmamba), §9
 sql/crear_solvencia.sql          schema y tabla (§7)
-planificacion/                   envoltorio de Task Scheduler y comando schtasks (§11)
-permanentes/                     universo (russell3000_bruto.csv, fuera de git)
+planificacion/                   envoltorios de Task Scheduler (run_solvencia_auto.bat y, del modo UE,
+                                  run_solvencia_ue_auto.bat) y comandos schtasks (§11)
+permanentes/                     universos (russell3000_bruto.csv e indices_ue.csv, fuera de git)
 volatiles/                       vacia en el repositorio (los datos van a C:\finvizanalysis)
 tests/
 ├── precio.test.js               marca data-precio (web)
 ├── apoyo.py, conftest.py        lector y reloj falsos, configuracion de prueba
+├── test_modo_ue.py              configuracion, universo, sectores y enlaces del modo UE (§14.5)
 └── test_*.py                    pytest del proceso semanal (§9)
 ```
 
-Los dos CSV usan **`|` como separador** (no coma) y tienen una línea de cabecera.
+Los CSV de `docs/` usan **`|` como separador** (no coma) y tienen una línea de cabecera.
 
-`logica.js` se carga en `index.html` **antes** que `app.js` (variables globales compartidas, sin módulos ni bundler) y además expone sus funciones vía `module.exports`, protegido por `if (typeof module !== "undefined")`, para poder testearlas con Node sin afectar al navegador (donde `module` no existe).
+`logica.js` se carga en `index.html` **antes** que `yahoo_ue.js` y este antes que `app.js` (variables globales compartidas, sin módulos ni bundler) y además expone sus funciones vía `module.exports`, protegido por `if (typeof module !== "undefined")`, para poder testearlas con Node sin afectar al navegador (donde `module` no existe).
 
 La web no usa `modulos/`, `sql/` ni `permanentes/`: son del proceso semanal. Ver `CLAUDE.md` para el reparto entre las dos partes.
 
 ## 3. Flujo de ejecución (comparación multi-ticker)
 
-0. Entrada alternativa por URL: si la página se abre con `?tickers=AAA,BBB,CCC`, `app.js` precarga ese valor en el campo "Ticker de empresas" y lanza la comparación sola en cuanto termina `loadScreeners()` (con el screener por defecto, `SCREENER_POR_DEFECTO = "solventes"`), sin esperar un clic en "Comparar". Es el mecanismo que usa el email resumen de [DIIA](https://github.com/carlostechinnovation/diia) para enlazar su tabla de Selección del día ya calculada. Si además llega `?escenario=texto`, `app.js` lo escribe (con `textContent`, nunca como HTML) en el `<h2 id="escenario">` bajo el título y lo hace visible; sin el parámetro, el subtítulo queda oculto. Los emails de [bolsa](https://github.com/carlostechinnovation/bolsa) (modo futuro) y DIIA lo rellenan con `BolsaML - {fecha}` y `DIIA - {fecha}`, la misma fecha que muestra la cabecera de cada email. El parámetro opcional `?excluir_sectores=energy,financial` marca esas casillas de "Excluir sectores" al cargar la página (`parseaSectoresExcluidos` en `logica.js`: códigos de `SECTORES_FINVIZ`, separados por comas, sin distinguir mayúsculas y sin duplicados). Los códigos desconocidos se ignoran, y `avisaSectoresDesconocidosURL` los anota en el log al cargar y al empezar cada comparación, porque `runComparison()` vacía el log. Funciona con o sin `?tickers=`.
+0. Entrada alternativa por URL: si la página se abre con `?tickers=AAA,BBB,CCC`, `app.js` precarga ese valor en el campo "Ticker de empresas" y lanza la comparación sola en cuanto termina `loadScreeners()` (con el screener por defecto, `SCREENER_POR_DEFECTO = "solventes"`), sin esperar un clic en "Comparar". Es el mecanismo que usa el email resumen de [DIIA](https://github.com/carlostechinnovation/diia) para enlazar su tabla de Selección del día ya calculada. Si además llega `?escenario=texto`, `app.js` lo escribe (con `textContent`, nunca como HTML) en el `<h2 id="escenario">` bajo el título y lo hace visible; sin el parámetro, el subtítulo queda oculto. Los emails de [bolsa](https://github.com/carlostechinnovation/bolsa) (modo futuro) y DIIA lo rellenan con `BolsaML - {fecha}` y `DIIA - {fecha}`, la misma fecha que muestra la cabecera de cada email. El parámetro opcional `?excluir_sectores=energy,financial` marca esas casillas de "Excluir sectores" al cargar la página (`parseaSectoresExcluidos` en `logica.js`: códigos de `SECTORES_FINVIZ`, separados por comas, sin distinguir mayúsculas y sin duplicados). Los códigos desconocidos se ignoran, y `avisaSectoresDesconocidosURL` los anota en el log al cargar y al empezar cada comparación, porque `runComparison()` vacía el log. Funciona con o sin `?tickers=`. El parámetro `?mercado=ue` cambia la fuente de las fichas a Yahoo (modo UE, §14.1); sin él, o con `?mercado=eeuu`, todo es como se describe aquí.
    - **Lectura automática.** Bolsa abre este mismo enlace con un navegador sin ventana antes de enviar su email FUTURO, para registrar las empresas con 16 puntos o más. Para que no tenga que interpretar textos de la página, `app.js` deja marcas que el usuario no ve: `document.body.dataset.comparacion` vale `en_curso` al empezar `runComparison()` y `terminada` al acabar todas las descargas (también si hubo un error), `document.body.dataset.bloqueoProxy` vale `1` si r.jina.ai bloqueó algún dominio durante la comparación (`0` si no), y cada celda de la fila de puntos lleva `data-ticker`, `data-puntos` (número), `data-sin-ficha` (`1` si la ficha de Finviz falta o sigue pendiente), `data-dilucion` (`ok`, `alerta`, `sin_datos` o `pendiente`: `estadoDilucion` en `logica.js`) y `data-motivo` (por qué falta la ficha, el mismo texto que agrupa `anunciaFin`, p. ej. `timeout 30s (tras 4 intentos)` o `Finviz no reconoce el ticker`; vacío si hay ficha). Con `data-motivo` bolsa explica en su email por qué una empresa salió sin datos y relee solo esas empresas (repesca). Con esta última marca bolsa también oculta las empresas con alerta de dilución en el Adjunto 5 de ese email y señala las que no se han podido verificar, que en puntos valen igual que las que no diluyen. La casilla lleva además `data-precio`: el campo `Price` de la ficha de Finviz (`logica.js:textoPrecio`, p. ej. `354.2`; vacío sin ficha). Lo lee el proceso semanal de solvencia (§6.2) para guardar el precio junto a los puntos.
 1. El usuario escribe uno o varios tickers separados por comas en el campo "Ticker de empresas" y elige un screener (o pega una URL).
 2. `leeTickers()` (`app.js`) separa por comas, recorta espacios, pasa a mayúsculas y elimina duplicados y vacíos.
@@ -159,7 +173,7 @@ python -m http.server 8000
 npm test
 ```
 
-`package.json` no declara dependencias: `npm test` solo invoca `node --test tests/`, el test runner incorporado en Node desde la v18, que ejecuta todos los `tests/*.test.js`. Sin DOM ni red: la lógica de puntuación y orden está en `logica.js` precisamente para poder probarla así; `tests/orden.test.js` comprueba además, leyendo los ficheros, que los botones de orden están en `index.html`, que no queda rastro de `#resumen`, que la dilución sin datos sale en rojo con `(SIN DATOS: ver a mano)`, que existen las marcas `data-*` de lectura automática y que `app.js` / `logica.js` siguen en ASCII puro. `tests/sectores.test.js` prueba la exclusión de sectores, con una respuesta real de `r.jina.ai` para XOM, recortada. `tests/cache.test.js` prueba la caché local con un `localStorage` falso y un reloj manual: vigencia hasta 20 minutos sin incluir, purga, almacén lleno o que lanza `SecurityError`, `?sin_cache` y la estimación de peticiones sin lo que ya está en caché.
+`package.json` no declara dependencias: `npm test` solo invoca `node --test tests/`, el test runner incorporado en Node desde la v18, que ejecuta todos los `tests/*.test.js`. Sin DOM ni red: la lógica de puntuación y orden está en `logica.js` precisamente para poder probarla así; `tests/orden.test.js` comprueba además, leyendo los ficheros, que los botones de orden están en `index.html`, que no queda rastro de `#resumen`, que la dilución sin datos sale en rojo con `(SIN DATOS: ver a mano)`, que existen las marcas `data-*` de lectura automática y que `app.js` / `logica.js` siguen en ASCII puro. `tests/sectores.test.js` prueba la exclusión de sectores, con una respuesta real de `r.jina.ai` para XOM, recortada. `tests/cache.test.js` prueba la caché local con un `localStorage` falso y un reloj manual: vigencia hasta 20 minutos sin incluir, purga, almacén lleno o que lanza `SecurityError`, `?sin_cache` y la estimación de peticiones sin lo que ya está en caché. `tests/yahoo_ue.test.js` prueba la lógica del modo UE (§14.5).
 
 ### Añadir un screener nuevo
 
@@ -180,6 +194,7 @@ La app solo mira el parámetro `f=` de la URL; el resto (`v`, `o`, `p`, `ft`) se
 - **La web solo tiene una caché de 20 minutos, no un histórico** (§1). Repetir una comparación antes de 20 minutos no gasta peticiones; pasado ese tiempo se descarga todo otra vez. El precio y los criterios técnicos que salen de la caché pueden ir hasta 20 minutos por detrás de los de Finviz; el log indica la hora de cada dato reutilizado, y `?sin_cache` fuerza datos recién descargados. La caché es por navegador: otro equipo u otro navegador descargan aparte, y borrar los datos del sitio la vacía. La evolución semanal de cada empresa la guarda el proceso semanal (§6).
 - **Coste por ticker.** Cada ticker cuesta 1 petición a Finviz y de 1 a 3 a SEC EDGAR (más una única para el mapeo ticker→CIK), salvo lo que ya esté en la caché local. La cola evita el 429, pero el tiempo total crece lineal con el número de tickers.
 - **Tickers que Finviz no cubre.** Algunas clases de acción cotizan pero no tienen ficha en Finviz (p. ej. `RUSHB`: `finviz.com` responde 404; sí existe `RUSHA`). Se muestran como "sin datos" tras un único intento.
+- **Modo UE.** Sus limitaciones propias (servicios no oficiales de Yahoo, página de seguimiento, cálculos en dos lenguajes) están en la §14.6.
 - **Empresas con varias clases de acción** suelen salir `(SIN DATOS: ver a mano)` en dilución: informan las acciones por clase (dato dimensional) y la API `companyconcept` de la SEC solo devuelve los datos sin dimensión.
 
 ## 6. Proceso semanal de solvencia (backend)
@@ -206,6 +221,7 @@ Stack, el mismo que bolsa salvo la parte web: Python 3.11 (entorno Conda `finviz
 
 1. **Configuración** (`modulos/configuracion`): `config/configuracion.yml` más el fichero de secretos (§10).
 2. **Carpetas y log del lanzamiento**: crea las de `rutas` si faltan.
+   - Los nombres de los logs empiezan por `rutas.prefijo_log` (`finvizanalysis`; `finvizanalysis_ue` en el modo UE, §14.2), con `principal.nombre_log`.
    - Cada lanzamiento escribe primero en `C:\finvizanalysis\volatiles\logs\finvizanalysis_lanzamiento.log`, que se vacía en cada arranque. Ahí queda la decisión del paso 4 con su motivo, o el error si algo falla antes de decidir (base de datos, secretos).
    - El log del ciclo, `finvizanalysis.log`, no se toca hasta conocer la decisión.
    - `--comprobar` y `--solo-email` tienen su propio fichero (`finvizanalysis_comprobar.log`, `finvizanalysis_solo_email.log`), también vaciado al arrancar.
@@ -222,7 +238,7 @@ Stack, el mismo que bolsa salvo la parte web: Python 3.11 (entorno Conda `finviz
    - Al reanudar, se reutiliza el JSON de estado del ciclo con sus lotes (si falta, se crea con la fecha F).
    - El límite del lanzamiento es ahora + `ciclo.duracion_max_horas` (22 h). Un lanzamiento de las 23:00 no empieza lotes después de las 21:00 del día siguiente, así que nunca se solapa con el de esa noche.
 7. **Pasada principal** (`Ejecutor.ejecutar`): los tickers del universo sin dato en la fecha del ciclo y que el log no da ya como pedidos en su pasada principal (`registro.tickers_pedidos`, §6.3), en lotes de `lectura.tamano_lote`. Los ya pedidos sin dato (sin ficha, lote fallido) no se repiten aquí, sino en la repesca. Por cada lote:
-   1. Espera máxima `min(timeout_max_min, max(timeout_min, timeout_factor · (4·N + 1) / 18))`, recortada a lo que quede hasta el límite.
+   1. Espera máxima `min(timeout_max_min, max(timeout_min, timeout_factor · (M·N + 1) / 18))`, con M = `lectura.proxy_peticiones_max_por_ticker` (4; 3 en el modo UE), recortada a lo que quede hasta el límite.
    2. `Lector.leer(url, espera)`: abre `?sin_cache=1&tickers=<lote>` (`url_lote`) y espera a `data-comparacion="terminada"`. Si no termina a tiempo, lee igualmente las casillas.
    3. Guarda las válidas en la base de datos (§6.2) con `INSERT … ON DUPLICATE KEY UPDATE`.
    4. Escribe en el log una línea `TICKER` por cada ticker del lote, con su resultado (§6.3).
@@ -250,9 +266,9 @@ Opciones de `principal.py`, que `ejecutar.bat` reenvía:
 | `--sin-email` | Lo mismo sin el envío (el informe queda en `rutas.dir_informes`) |
 | `--solo-email` | Rehace el informe de la última fecha de la tabla con su JSON de estado y lo envía, sin descargar nada |
 | `--max-tickers N` | Solo los N primeros tickers del universo (pruebas). No da el ciclo por terminado |
-| `--comprobar` | Abre la web con AAPL y MSFT y dice si se leen puntos y precio. No toca la base de datos ni el email, y no necesita el fichero de secretos |
+| `--comprobar` | Abre la web con los tickers de `lectura.tickers_comprobacion` (AAPL y MSFT; SAP.DE e ITX.MC en el modo UE) y dice si se leen puntos y precio. No toca la base de datos ni el email, y no necesita el fichero de secretos |
 | `--url URL` | Usa otra web en vez de `web.url`, por ejemplo `http://localhost:8000/` para probar cambios de `docs/` antes de publicarlos |
-| `--config RUTA` | Usa otro `configuracion.yml` (pruebas con otro schema u otras carpetas) |
+| `--config RUTA` | Usa otro `configuracion.yml`: el del modo UE (`config/configuracion_ue.yml`, §14.2) o uno de pruebas con otro schema u otras carpetas |
 
 ### 6.2. Lectura de la web (`modulos/lector`)
 
@@ -306,6 +322,7 @@ Schema `finvizanalysis` (`bd.database`; el `mariadb.database` del fichero de sec
 - **Sin ficha.** Los tickers sin ficha no tienen fila.
 - **Acceso.** El código accede por la interfaz `Repositorio` (`modulos/bd`), con dos implementaciones: `RepositorioMariaDB` (producción) y `RepositorioMemoria` (tests). La factoría es `crear_repositorio`.
 - **Sin capas Medallion**, por decisión del propietario: una sola tabla con el dato ya elaborado (diseno_funcional §8).
+- **Modo UE.** Tabla `finvizanalysis.solvencia_ue`, creada con el mismo `sql/crear_solvencia.sql` (el nombre sale de `bd.tabla`) y con las mismas columnas. Los tickers llevan el sufijo de Yahoo (`SAP.DE`) y el precio es el último cierre del gráfico de Yahoo, en euros. Unas 195 filas por semana.
 
 ## 8. Informe y email
 
@@ -319,7 +336,8 @@ Schema `finvizanalysis` (`bd.database`; el `mariadb.database` del fichero de sec
 - **Asunto** (`asunto`): `SOLVENCIA - <mercado> - Puntos <n_con_puntos> empresas (<dd-mmm-aaaa>)`, con la fecha del ciclo (`fecha_corta`, meses en español abreviados: `ene`…`dic`). El mercado sale de `email.mercado` (`EEUU`, también por defecto si falta la clave; `UE` en el modo UE), con `principal.mercado`. El aviso de fallo (`principal.avisar_error`) usa `asunto_error`: `SOLVENCIA - <mercado> - ERROR en el proceso de solvencia`. Hasta el 2026-12-02 los asuntos no llevaban el mercado, y el del aviso de fallo era `finviz_analysis - ERROR en el proceso de solvencia`.
 - **Cuerpo**: el resumen ejecutivo de diseno_funcional §9.6, en HTML (`cuerpo_html`) y en texto plano (`cuerpo_texto`). Los dos salen de la misma lista de secciones (`secciones_resumen`: `Seccion` con título, texto y `Vineta`s; una viñeta puede llevar una tabla debajo), así que no pueden contar cosas distintas. En texto plano, las filas de las tablas van sangradas y separadas por ` | `. Se guarda también en `email_<fecha>.html`.
   - Las estadísticas de puntos (`analisis.estadisticas_puntos`) y el top y bottom (`analisis.movimientos`) solo cuentan las empresas con `puntos >= analisis.umbral_puntos` en la última ejecución (diseno_funcional §9.6).
-  - En las tablas del top y el bottom, el ticker es una celda `Enlace` (texto y URL): en HTML sale como `<a>` a `URL_FICHA_FINVIZ` (`https://finviz.com/stock?t=<ticker>&p=w`) y en texto plano solo como el ticker.
+  - En las tablas del top y el bottom, el ticker es una celda `Enlace` (texto y URL): en HTML sale como `<a>` a la plantilla `email.url_ficha` (`https://finviz.com/stock?t={ticker}&p=w`; la de Yahoo en el modo UE; `enlace_ficha`) y en texto plano solo como el ticker. El texto "sin ficha en …" usa `email.fuente_ficha` (`Finviz` o `Yahoo`).
+  - En el adjunto, cada ticker enlaza a la web con esa empresa (`url_web_tickers`, que añade `tickers=` con `&` si `web.url` ya trae `?mercado=ue`).
 - **Envío** (`modulos/email`): SMTP con STARTTLS y las credenciales del bloque `email` de secretos.yml (las de bolsa). Los destinatarios salen del bloque opcional `finvizanalysis: destinatarios` si existe; si no, de `email.destinatarios`. La estructura MIME es `multipart/mixed` → [`multipart/alternative` (texto, HTML), adjunto `text/html` en base64].
 - **Desactivar el envío**: `email.activar: false`, en `configuracion.yml` o en el bloque `email` de secretos.
 - **Reenvío**: `--solo-email` reenvía el último informe.
@@ -329,6 +347,8 @@ Schema `finvizanalysis` (`bd.database`; el `mariadb.database` del fichero de sec
 ```bat
 :: Una vez por equipo: copiar el universo, que git no trae (§10.2). Si el equipo no tiene bolsa, descargarlo de iShares
 copy C:\DATOS\GITHUB\bolsa\permanentes\russell3000_bruto.csv C:\DATOS\GITHUB\finviz_analysis\permanentes\
+:: Y, para el modo UE (§14.4), el universo de BOLSA UE
+copy C:\DATOS\GITHUB\bolsa\permanentes\indices_ue.csv C:\DATOS\GITHUB\finviz_analysis\permanentes\
 
 :: Una vez por equipo (y tras cambiar entorno.yml), con el Python 'base' de Conda:
 python actualizar_entorno.py
@@ -376,19 +396,20 @@ Los tests de pytest cubren:
 - los `diff_*`, la tolerancia, el top y el bottom, Spearman y Benjamini-Hochberg;
 - los formatos y colores del informe;
 - la configuración y el email;
+- el modo UE (`test_modo_ue.py`, §14.5);
 - el guardián de secretos del repositorio público (§12).
 
 ## 10. Configuración
 
-`config/configuracion.yml` se versiona y no lleva secretos. Cada clave está comentada en el propio fichero:
+`config/configuracion.yml` se versiona y no lleva secretos. Cada clave está comentada en el propio fichero. `config/configuracion_ue.yml`, la del modo UE, tiene las mismas claves con otros valores (§14.2):
 
-- **`rutas`**: carpetas de datos (`C:\finvizanalysis\…`, fuera del repositorio), universo (`permanentes\russell3000_bruto.csv`; las rutas relativas parten de la raíz del repositorio) y fichero de secretos.
+- **`rutas`**: carpetas de datos (`C:\finvizanalysis\…`, fuera del repositorio), prefijo de los logs (`prefijo_log`), universo (`permanentes\russell3000_bruto.csv`; las rutas relativas parten de la raíz del repositorio) y fichero de secretos.
 - **`bd`**: schema y tabla.
 - **`web.url`**: la web publicada.
-- **`lectura`**: tamaño de lote, esperas, cupo del proxy, repesca y bloqueo.
+- **`lectura`**: tamaño de lote, esperas, cupo del proxy (con las peticiones máximas por empresa), repesca, bloqueo y tickers de `--comprobar` (`tickers_comprobacion`).
 - **`ciclo`**: días del ciclo (7) y tope de horas por lanzamiento (22).
 - **`analisis`**: umbral 16, máximo 26,31, saturación de los `diff_*`, tolerancia, top N y parámetros de la correlación.
-- **`email`**: activación, mercado del asunto (`mercado: EEUU`, §8), título y objetivo.
+- **`email`**: activación, mercado del asunto (`mercado: EEUU`, §8), título, objetivo y la ficha a la que enlazan los tickers (`url_ficha`, `fuente_ficha`).
 
 ### 10.1. Secretos
 
@@ -404,13 +425,16 @@ Las credenciales quedan en claves internas (`_bd`, `_email`) que nunca se escrib
 
 En ishares.com, en la página del ETF **iShares Russell 3000 (IWV)**, descargar "Detailed Holdings and Analytics" (CSV) y guardarlo, tal cual, como `permanentes\russell3000_bruto.csv`. Es el mismo fichero que bolsa (`bolsa\permanentes\russell3000_bruto.csv`). No se versiona (`.gitignore`): es contenido de BlackRock y el repositorio es público. Por eso `git pull` no lo trae y hay que copiarlo a mano en cada equipo nuevo (§9). Sin él, el lanzamiento falla antes de abrir la web, con `FileNotFoundError` y email de error, y no escribe nada en la tabla. Conviene renovarlo cada trimestre, tras la reconstitución del índice.
 
+**Modo UE.** `permanentes\indices_ue.csv` es el universo de BOLSA UE, que bolsa sí versiona (`bolsa\permanentes\indices_ue.csv`, 195 empresas). Aquí también queda fuera de git y se copia a mano (§14.4). Si bolsa lo cambia, se copia de nuevo y se regenera `docs/sectores_ue.csv` (§14.3).
+
 ## 11. Planificación
 
-Una tarea diaria a las 23:00, hora local del servidor (Madrid), como SYSTEM. Se crea en PowerShell o CMD **como administrador**. Los comandos están también en `planificacion/windows_planificacion.txt`:
+Dos tareas diarias, como SYSTEM y en hora local del servidor (Madrid): la de EE. UU. a las 23:00 y la del modo UE a las 12:00. Se crea en PowerShell o CMD **como administrador**. Los comandos están también en `planificacion/windows_planificacion.txt`:
 
 ```powershell
 schtasks /delete /tn "FinvizAnalysis_Solvencia_Semanal" /f
 schtasks /create /tn "FinvizAnalysis_Solvencia_Diaria" /tr "C:\DATOS\GITHUB\finviz_analysis\planificacion\run_solvencia_auto.bat" /sc daily /st 23:00 /ru SYSTEM /rl HIGHEST /f
+schtasks /create /tn "FinvizAnalysis_Solvencia_UE_Diaria" /tr "C:\DATOS\GITHUB\finviz_analysis\planificacion\run_solvencia_ue_auto.bat" /sc daily /st 12:00 /sd 19/12/2026 /ru SYSTEM /rl HIGHEST /f
 ```
 
 - **Antes de crear la tarea diaria, el servidor debe tener este código.** El código anterior, lanzado a diario, haría un recorrido completo del Russell 3000 cada noche.
@@ -418,7 +442,16 @@ schtasks /create /tn "FinvizAnalysis_Solvencia_Diaria" /tr "C:\DATOS\GITHUB\finv
 - **Sin solapes.** Un lanzamiento no empieza lotes pasadas 22 h (`ciclo.duracion_max_horas`). Si aun así siguiera en marcha a las 23:00, Task Scheduler no arranca una segunda copia: es su opción por defecto, "no iniciar una instancia nueva". El límite de 72 h que Windows aplica por defecto a las tareas queda muy lejos.
 - **Tras un reinicio del servidor** no hay que hacer nada: el lanzamiento de esa noche reanuda el ciclo.
 - `run_solvencia_auto.bat` llama a `ejecutar.bat` con `< nul`, para que nada espere una tecla.
-- Para consultar, lanzar a mano, deshabilitar o borrar la tarea: `schtasks /query | /run | /change /disable | /delete /tn "FinvizAnalysis_Solvencia_Diaria"`.
+- Para consultar, lanzar a mano, deshabilitar o borrar la tarea: `schtasks /query | /run | /change /disable | /delete /tn "FinvizAnalysis_Solvencia_Diaria"` (o `FinvizAnalysis_Solvencia_UE_Diaria`).
+
+Tarea del modo UE (`FinvizAnalysis_Solvencia_UE_Diaria`, diseno_funcional §10.6):
+
+- **A las 12:00, con el ciclo en sábado.** Lee el cierre del viernes de las seis bolsas, como el ciclo de EE. UU., y no coincide en el cupo de `r.jina.ai` con el ciclo de EE. UU. (viernes 23:00 → sábado hacia las 05:00) ni con las tareas de bolsa (01:00, 06:00 y 17:00).
+- **Primer lanzamiento en sábado.** `/sd` fija la fecha del primer lanzamiento en un sábado (19/12/2026), porque con la tabla vacía el primer lanzamiento empieza el ciclo y fija su día de la semana. El formato de `/sd` es el regional del servidor (`dd/mm/aaaa` en español). Si esa fecha ya pasó, se pone la del sábado siguiente.
+- **Tope de 3 h** (`ciclo.duracion_max_horas`): un lanzamiento no empieza lotes después de las 15:00. El ciclo normal dura unos 35–45 min.
+- `run_solvencia_ue_auto.bat` llama a `ejecutar.bat --config config\configuracion_ue.yml` con `< nul`.
+- Antes de crearla, el universo UE debe estar copiado y `--comprobar` debe leer bien la web UE (§14.4).
+- Está también en el mapa de integración de bolsa (`/integracion-proyectos`).
 
 ## 12. Seguridad: repositorio público
 
@@ -438,5 +471,103 @@ schtasks /create /tn "FinvizAnalysis_Solvencia_Diaria" /tr "C:\DATOS\GITHUB\finv
 
 - **Depende de la web publicada y de r.jina.ai.** Si GitHub Pages o el proxy fallan, los lotes salen sin ficha. Un bloqueo largo del proxy puede dejar la semana incompleta: lo dice el resumen ("sin ficha", "bloqueos", "no procesados").
 - **La puntuación es la de la web publicada en ese momento.** Un cambio en `docs/logica.js` cambia la serie desde la semana siguiente (diseno_funcional §9.8).
-- **Un solo proceso a la vez.** Dos ejecuciones simultáneas se repartirían el cupo del proxy y escribirían el mismo JSON de estado: no hay bloqueo entre procesos.
+- **Un solo proceso a la vez por mercado.** Dos ejecuciones simultáneas del mismo mercado se repartirían el cupo del proxy y escribirían el mismo JSON de estado: no hay bloqueo entre procesos. Los dos mercados tienen carpetas, logs y tabla propios, así que solo comparten el cupo del proxy, que es por IP; por eso sus horas no se solapan (§11).
+- **Modo UE.** Limitaciones propias en la §14.6.
 - **El entorno Conda no se pudo crear en el equipo de desarrollo** (2026-11-25): conda se quedó sin memoria al resolver paquetes. Los tests y la prueba de extremo a extremo se hicieron con el entorno `bolsa2026`, que tiene los mismos paquetes. En el servidor se crea con `python actualizar_entorno.py`.
+
+## 14. Modo UE (`?mercado=ue`)
+
+La misma web y el mismo proceso semanal para las empresas de BOLSA UE (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX), con la ficha construida con datos de Yahoo. El porqué de cada decisión está en [diseno_funcional.md §10](diseno_funcional.md#10-modo-ue-mercadoue).
+
+### 14.1. Web: una interfaz de fuente con dos implementaciones
+
+- **Selección del mercado.** `logica.js:parseaMercado` lee `?mercado=` (`MERCADO_EEUU` = `eeuu` por defecto, `MERCADO_UE` = `ue`). Un valor desconocido usa EE. UU. y `avisaMercadoDesconocidoURL` lo anota en el log al cargar y en cada comparación. Con `ue`, el subtítulo `#mercado` lo dice y el ticker de ejemplo es `SAP.DE`.
+- **Interfaz de fuente** (`app.js`). Dos objetos con los mismos miembros, y `const FUENTE = esMercadoUE ? FUENTE_YAHOO_UE : FUENTE_FINVIZ`:
+
+  | Miembro | `FUENTE_FINVIZ` | `FUENTE_YAHOO_UE` |
+  |---|---|---|
+  | `descargaFicha(ticker)` | `descargaDatos` (Finviz, §3) | `descargaFichaYahoo` |
+  | `compruebaDilucion(ticker)` | `compruebaDilucion` (SEC EDGAR) | `compruebaDilucionYahoo` |
+  | `peticionesEstimadas` | `peticionesEstimadas` | `peticionesEstimadasYahoo`: 3 por ficha y 2 por dilución sin ficha |
+  | `urlCabecera(ticker)` | ficha semanal de Finviz | `urlFichaYahoo` (`finance.yahoo.com/quote/<T>/`) |
+  | `prefijoCache` | vacío | `ue\|`: la caché de §1 no mezcla mercados |
+  | `nombres`, `etiquetaDilucion`, `descripcionSector` | textos de Finviz y SEC EDGAR | textos de Yahoo |
+  | `reinicia()` | nada | vacía la memoria de peticiones compartidas (`memoYahoo`) |
+
+  El resto de `app.js` (cola, caché, reintentos, pintado, orden, marcas `data-*`) solo llama a `FUENTE`, así que no distingue mercados. Las dos fuentes devuelven la ficha con las etiquetas de Finviz, y `evaluaFiltro` y `puntosEmpresa` no cambian.
+- **Lógica pura de Yahoo** en `docs/yahoo_ue.js` (ASCII puro, sin DOM ni red, se carga entre `logica.js` y `app.js` y exporta con `module.exports` para Node):
+  - URL: `urlGraficoYahoo` (`query1…/v8/finance/chart/<T>?range=5y&interval=1d&events=div,split`), `urlSeriesYahoo` (`query2…/ws/fundamentals-timeseries/…`, `CONCEPTOS_SERIES_YAHOO` trimestrales y anuales de 3 años), `urlEstadisticasYahoo` (`/quote/<T>/key-statistics/`).
+  - Lectura: `velasYahoo` (descarta las velas sin cierre), `splitsYahoo`, `seriesYahoo`, `errorGraficoYahoo` (ticker que Yahoo no conoce), `esPaginaEstadisticasYahoo`, `extraeEstadisticasYahoo` (las 15 `ETIQUETAS_ESTADISTICAS_YAHOO`, solo la columna actual de la tabla de valoración y las líneas con nota al pie, como `Float 8 1.09B`).
+  - Cálculo: `distanciaMediaPct`, `rsiWilder`, `atrMedio`, `volumenRelativo`, `rentabilidadSesionesPct`, `minimoSesiones`, `deudaLargoPlazoSobreFondos`, `margenBrutoPct`, `fichaYahoo` (ficha completa con etiquetas de Finviz), `accionesAjustadas` y `dilucionYahoo` (acciones ajustadas por *splits* y `calculaDilucion` de `logica.js`).
+  - Sectores: `parseaSectoresUE` lee `docs/sectores_ue.csv` (`TICKER|SECTOR`, con los códigos de `SECTORES_FINVIZ`).
+- **Descarga** (`descargaFichaYahoo`): primero el gráfico (si Yahoo no conoce el ticker, "sin ficha" definitivo, sin reintentos); después las series y las estadísticas clave en paralelo. Las tres pasan por la cola y los reintentos de §1. `datosCompartidosYahoo` guarda la *promesa* del gráfico y de las series por ticker, así que la dilución no repite peticiones. Validaciones:
+  - JSON ilegible: se reintenta.
+  - Estadísticas clave: si llega la página de seguimiento de Yahoo (sin "Valuation Measures") o menos de `MIN_ESTADISTICAS_YAHOO` = 8 etiquetas, se reintenta. Con la página buena pero menos de `MIN_FUNDAMENTALES_YAHOO` = 6 datos (no `--` ni `N/A`) es definitivo: "Yahoo no publica los fundamentales de la empresa (N de 15 estadísticas clave con dato)".
+- **Coste.** 3 peticiones por empresa, frente a las 2–4 de EE. UU. Con 18 por minuto, unas 195 empresas tardan unos 33 minutos.
+
+### 14.2. Proceso semanal: solo cambia la configuración
+
+`principal.py --config config/configuracion_ue.yml` (o `planificacion/run_solvencia_ue_auto.bat`). No hay código específico del modo UE en el proceso: todo lo que cambia sale de la configuración.
+
+| Clave | EE. UU. (`configuracion.yml`) | UE (`configuracion_ue.yml`) |
+|---|---|---|
+| `rutas.dir_base` y carpetas | `C:\finvizanalysis\…` | `C:\finvizanalysis\ue\…` |
+| `rutas.prefijo_log` | `finvizanalysis` | `finvizanalysis_ue` (`finvizanalysis_ue.log`, `finvizanalysis_ue_lanzamiento.log`…) |
+| `rutas.universo_csv` | `permanentes\russell3000_bruto.csv` | `permanentes\indices_ue.csv` |
+| `bd.tabla` | `solvencia` | `solvencia_ue` |
+| `web.url` | la web publicada | la web publicada con `?mercado=ue` |
+| `lectura.proxy_peticiones_max_por_ticker` | 4 | 3 |
+| `lectura.tickers_comprobacion` | `AAPL`, `MSFT` | `SAP.DE`, `ITX.MC` |
+| `ciclo.duracion_max_horas` | 22 | 3 |
+| `analisis.puntos_maximos` | 26,31 | 25,01 (sin Short Float) |
+| `email.mercado`, `email.objetivo` | `EEUU`, Russell 3000 | `UE`, los 6 índices |
+| `email.url_ficha`, `email.fuente_ficha` | ficha de Finviz, `Finviz` | `https://finance.yahoo.com/quote/{ticker}/`, `Yahoo` |
+
+`tests/test_modo_ue.py` comprueba que las dos configuraciones tienen las mismas claves y que no comparten carpeta, log ni tabla.
+
+- **Universo** (`modulos/universo`, `leer_universo`): el mismo lector que el del Russell 3000. `indices_ue.csv` de bolsa tiene el mismo formato que la cartera de iShares (cabecera de fondo, columnas `Ticker`, `Name`, `Exchange`, `Asset Class`…), con el ticker de Yahoo (`ADS.DE`) en la columna `Ticker`, así que se leen igual.
+- **URL.** `url_lote` y `url_web_tickers` añaden sus parámetros con `&` cuando `web.url` ya trae `?mercado=ue`.
+- **Duración.** 2 lotes con una espera máxima de `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min cada uno; el ciclo completo, unos 35–45 min con repescas.
+
+### 14.3. Sectores (`modulos/universo/sectores_ue.py`)
+
+`docs/sectores_ue.csv` se genera del universo de bolsa y se versiona: son 194 líneas con un ticker y un código de sector de Finviz, sin datos de Yahoo más allá del nombre del sector. Se regenera tras copiar un `indices_ue.csv` nuevo:
+
+```bat
+python -m modulos.universo.sectores_ue          :: --config config\configuracion_ue.yml --salida docs\sectores_ue.csv
+```
+
+`CODIGOS_SECTOR` traduce el sector de Yahoo al código de Finviz (`Financial Services` → `financial`). Avisa de los tickers sin sector (hoy `ML.PA`) o con un sector que no reconoce. `tests/test_modo_ue.py` comprueba que los códigos son los de `SECTORES_FINVIZ` y que el CSV publicado coincide con el que se generaría del universo.
+
+### 14.4. Instalación en el servidor
+
+```bat
+cd C:\DATOS\GITHUB\finviz_analysis
+git pull
+:: universo UE, fuera de git como el del Russell 3000
+copy C:\DATOS\GITHUB\bolsa\permanentes\indices_ue.csv C:\DATOS\GITHUB\finviz_analysis\permanentes\
+:: comprobar que la web UE se lee (sin BD ni email)
+ejecutar.bat --comprobar --config config\configuracion_ue.yml
+```
+
+Después se crea la tarea (§11). La tabla `finvizanalysis.solvencia_ue` la crea el primer lanzamiento. Para comprobarla:
+
+```sql
+SELECT fecha, COUNT(*) AS empresas, SUM(puntos_solvencia >= 16) AS con_16_o_mas
+FROM finvizanalysis.solvencia_ue GROUP BY fecha ORDER BY fecha DESC;
+```
+
+### 14.5. Tests
+
+- **`tests/yahoo_ue.test.js`** (node): las funciones de `yahoo_ue.js` con respuestas en el formato de Yahoo, sintéticas y recortadas. Cubre las velas sin cierre, los *splits*, la tabla de valoración con varias columnas, las líneas con nota al pie, la página de seguimiento, los indicadores con valores calculados a mano (RSI de Wilder analítico), LT Debt/Eq, el margen bruto de un banco, la ficha completa evaluada con los 21 filtros y la dilución con *split*.
+- **`tests/cache.test.js`**: `app.js` descarga a través de `FUENTE` y `yahoo_ue.js` sigue en ASCII puro.
+- **`tests/test_modo_ue.py`** (pytest): separación de las dos configuraciones, universo UE, códigos de sector, `sectores_ue.csv` al día, URL con `?mercado=ue`, enlaces a Yahoo e informe UE con su máximo y su objetivo.
+- **`tests/test_lanzamiento.py`**: el modo UE escribe sus propios logs.
+
+### 14.6. Limitaciones técnicas del modo UE
+
+- **Servicios no oficiales de Yahoo.** El gráfico, las series y la página de estadísticas clave pueden cambiar de formato sin aviso. Si cambia la página de estadísticas, las empresas salen "sin ficha" con el motivo del umbral de 8 etiquetas, en vez de con datos falsos.
+- **Página de seguimiento.** De un 20 a un 33 % de las peticiones a la página de estadísticas clave devuelven, en las pruebas del 2026-12-13, una página de seguimiento de Yahoo. Se reintenta (hasta 4 intentos, §1) y en las pruebas todas acabaron llegando, pero alarga el ciclo.
+- **Bloqueo del dominio en `r.jina.ai`.** Yahoo puede sufrir el mismo bloqueo anónimo de unos 15 minutos que Finviz (§1); se trata igual.
+- **Cálculos en dos lenguajes.** LT Debt/Eq, Gross Margin, los técnicos y la dilución se calculan aquí en JavaScript y en bolsa en Python (`ratios_ue.py`), con las mismas definiciones. No hay todavía un juego de casos común que lo vigile (FA-UE-CONTRATO-RATIOS en `mejoras.json`).
+- **`sectores_ue.csv` es una foto** del universo de bolsa: un cambio de índices exige regenerarlo y publicarlo (§14.3).

@@ -28,9 +28,36 @@ schtasks /delete /tn "FinvizAnalysis_Solvencia_Semanal" /f
 schtasks /create /tn "FinvizAnalysis_Solvencia_Diaria" /tr "C:\DATOS\GITHUB\finviz_analysis\planificacion\run_solvencia_auto.bat" /sc daily /st 23:00 /ru SYSTEM /rl HIGHEST /f
 
 --------------------------------------------------------------
+  3. TAREA: Solvencia UE (modo UE, diseno_informatico.md 14),
+     lanzamiento diario a las 12:00 (hora de Madrid)
+
+  Misma logica que la tarea 2, con config\configuracion_ue.yml
+  (universo de BOLSA UE, tabla solvencia_ue, carpeta C:\finvizanalysis\ue).
+  - 12:00: las bolsas europeas cierran a las 17:30; el sabado a las 12:00
+    todas las empresas se leen con el cierre del viernes, sin coincidir
+    con el ciclo EEUU (viernes 23:00 -> sabado ~05:00) ni con las tareas
+    de bolsa (01:00, 06:00, 17:00) en el cupo de r.jina.ai (por IP).
+  - Tope de 3 h por lanzamiento (ciclo.duracion_max_horas): nunca
+    empieza lotes despues de las 15:00.
+  - El dia de la semana del ciclo lo fija el PRIMER lanzamiento con la
+    tabla vacia: /sd pone la fecha del primer lanzamiento en un SABADO.
+    El formato de /sd es el de la configuracion regional del servidor
+    (dd/mm/aaaa en espanol). Cambiarla si ese sabado ya ha pasado.
+  - Antes, copiar el universo y comprobar la lectura (diseno_informatico.md 14):
+      copy C:\DATOS\GITHUB\bolsa\permanentes\indices_ue.csv C:\DATOS\GITHUB\finviz_analysis\permanentes\
+      ejecutar.bat --comprobar --config config\configuracion_ue.yml
+--------------------------------------------------------------
+schtasks /create /tn "FinvizAnalysis_Solvencia_UE_Diaria" /tr "C:\DATOS\GITHUB\finviz_analysis\planificacion\run_solvencia_ue_auto.bat" /sc daily /st 12:00 /sd 19/12/2026 /ru SYSTEM /rl HIGHEST /f
+
+--------------------------------------------------------------
   Consultar / lanzar a mano / deshabilitar / borrar
 --------------------------------------------------------------
 schtasks /query  /tn "FinvizAnalysis_Solvencia_Diaria" /v /fo LIST
 schtasks /run    /tn "FinvizAnalysis_Solvencia_Diaria"
 schtasks /change /tn "FinvizAnalysis_Solvencia_Diaria" /disable
 schtasks /delete /tn "FinvizAnalysis_Solvencia_Diaria" /f
+
+schtasks /query  /tn "FinvizAnalysis_Solvencia_UE_Diaria" /v /fo LIST
+schtasks /run    /tn "FinvizAnalysis_Solvencia_UE_Diaria"
+schtasks /change /tn "FinvizAnalysis_Solvencia_UE_Diaria" /disable
+schtasks /delete /tn "FinvizAnalysis_Solvencia_UE_Diaria" /f

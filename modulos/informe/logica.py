@@ -30,8 +30,10 @@ BLANCO = (255, 255, 255)
 VERDE_CLARO, VERDE_OSCURO = (226, 244, 224), (27, 122, 53)
 ROJO_OSCURO = (183, 28, 28)
 GRIS_CLARO = "#ececec"
-# Ficha de cada empresa en Finviz, enlazada desde el ticker de las tablas del cuerpo del email
+# Ficha de cada empresa, enlazada desde el ticker de las tablas del cuerpo del email
+# (email.url_ficha; en la UE, la de Yahoo) y nombre de la fuente en los textos (email.fuente_ficha)
 URL_FICHA_FINVIZ = "https://finviz.com/stock?t={ticker}&p=w"
+FUENTE_FICHA_POR_DEFECTO = "Finviz"
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 
@@ -148,6 +150,8 @@ class Resumen:
     url_web: str = ""
     avisos: list = field(default_factory=list)
     mercado: str = MERCADO_POR_DEFECTO   # email.mercado: va en el asunto (EEUU o UE)
+    url_ficha: str = URL_FICHA_FINVIZ    # email.url_ficha: plantilla con {ticker}
+    fuente_ficha: str = FUENTE_FICHA_POR_DEFECTO   # email.fuente_ficha: "Finviz" o "Yahoo"
 
 
 @dataclass
@@ -160,8 +164,13 @@ class Enlace:
         return self.texto
 
 
-def enlace_ficha(ticker: str) -> Enlace:
-    return Enlace(ticker, URL_FICHA_FINVIZ.format(ticker=quote(ticker)))
+def enlace_ficha(ticker: str, plantilla: str = URL_FICHA_FINVIZ) -> Enlace:
+    return Enlace(ticker, plantilla.format(ticker=quote(ticker)))
+
+
+def url_web_tickers(url_web: str, tickers: str) -> str:
+    """La web con ?tickers=..., respetando los parametros que ya traiga (p. ej. ?mercado=ue)."""
+    return f"{url_web}{'&' if '?' in url_web else '?'}tickers={quote(tickers, safe=',-.')}"
 
 
 @dataclass
@@ -196,8 +205,8 @@ def _tabla_html(cabeceras: list[str], filas: list[list]) -> str:
     return f'<table class="resumen"><tr>{th}</tr>{cuerpo}</table>'
 
 
-def _filas_movimientos(df: pd.DataFrame) -> list[list]:
-    return [[enlace_ficha(r.ticker), numero(r.puntos_antes), numero(r.puntos_ahora),
+def _filas_movimientos(df: pd.DataFrame, plantilla: str = URL_FICHA_FINVIZ) -> list[list]:
+    return [[enlace_ficha(r.ticker, plantilla), numero(r.puntos_antes), numero(r.puntos_ahora),
              ("+" if r.dif_puntos > 0 else "") + numero(r.dif_puntos), porcentaje(r.dif_pct)]
             for r in df.itertuples()]
 
@@ -234,7 +243,7 @@ def _conclusion(c: Correlaciones) -> str:
             f"{COLUMNA_CORRELACION} del adjunto.")
 
 
-def _vinetas_movimientos(mv: dict, n: int, umbral: str) -> list[Vineta]:
+def _vinetas_movimientos(mv: dict, n: int, umbral: str, plantilla: str = URL_FICHA_FINVIZ) -> list[Vineta]:
     """
     Top y bottom de la ultima ejecucion frente a la penultima, solo entre las
     empresas con puntos >= umbral en la ultima, cada uno con su tabla debajo.
@@ -249,7 +258,7 @@ def _vinetas_movimientos(mv: dict, n: int, umbral: str) -> list[Vineta]:
             ("Top", "suben", f"más suben y que ahora tienen >={umbral} puntos", "Ninguna sube."),
             ("Bottom", "bajan", f"más bajan y que continúan con >={umbral} puntos", "Ninguna baja.")):
         df = mv[clave]
-        vinetas.append(Vineta(f"{nombre} {len(df)} que {que} ({entre}):", (cab, _filas_movimientos(df)))
+        vinetas.append(Vineta(f"{nombre} {len(df)} que {que} ({entre}):", (cab, _filas_movimientos(df, plantilla)))
                        if len(df) else Vineta(f"{nombre} {n} que {que}: {ninguna}"))
     return vinetas
 
@@ -260,7 +269,7 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
     umbral = numero(r.umbral, 0)
     lotes = du["lotes"]
     empresas = (f"total={rc['n_universo']} donde {rc['n_con_puntos']} tienen puntos y {rc['n_sin_ficha']} "
-                f"no tienen ficha en Finviz")
+                f"no tienen ficha en {r.fuente_ficha}")
     if rc["n_no_procesados"]:
         empresas += f"; {rc['n_no_procesados']} no se llegaron a pedir"
     correlacion = _texto_correlacion(r.correlaciones)
@@ -286,7 +295,7 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
                    f"{pu['n_total']} empresas disponibles)."),
             Vineta(f"Hay {pu['n_umbral']} empresas (de {pu['n_total']}) que tienen >= {umbral} puntos. "
                    f"--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya."),
-            *_vinetas_movimientos(r.movimientos, r.top_n, umbral),
+            *_vinetas_movimientos(r.movimientos, r.top_n, umbral, r.url_ficha),
         ]),
         Seccion('CORRELACIÓN "PUNTUACIÓN VS PRECIO"', vinetas=[Vineta(t) for t in correlacion]),
         Seccion("ESPACIO EN DISCO", vinetas=[
@@ -380,7 +389,7 @@ def adjunto_html(r: Resumen) -> str:
     filas = []
     for fila in r.detalle.itertuples(index=False):
         d = fila._asdict()
-        enlace = (f'<a href="{escape(r.url_web)}?tickers={quote(d["ticker"])}">{escape(d["ticker"])}</a>'
+        enlace = (f'<a href="{escape(url_web_tickers(r.url_web, d["ticker"]))}">{escape(d["ticker"])}</a>'
                   if r.url_web else escape(d["ticker"]))
         estilo, texto = estilo_puntos(d["puntos_solvencia"], r.umbral, r.maximo)
         celdas = [f"<td>{enlace}</td>", f'<td class="n" style="{estilo}">{escape(texto)}</td>',

@@ -171,14 +171,17 @@ test("peticionesEstimadas: 1 por ficha, 1-3 por dilucion y el mapeo CIK solo si 
 });
 
 test("app.js: ficha y dilucion pasan por la cache y ?sin_cache solo evita leerla", () => {
-    assert.match(APP_JS, /conCache\(CACHE_FICHA, ticker, descargaDatos\)/);
-    assert.match(APP_JS, /conCache\(CACHE_DILUCION, ticker, compruebaDilucion\)/);
+    // La descarga es la de la fuente del mercado (FUENTE_FINVIZ o FUENTE_YAHOO_UE).
+    assert.match(APP_JS, /conCache\(CACHE_FICHA, ticker, FUENTE\.descargaFicha\)/);
+    assert.match(APP_JS, /conCache\(CACHE_DILUCION, ticker, FUENTE\.compruebaDilucion\)/);
+    assert.match(APP_JS, /descargaFicha: descargaDatos,/);
+    assert.match(APP_JS, /compruebaDilucion: compruebaDilucion,/);
     assert.match(APP_JS, /const leerCache = !pideSinCache\(parametrosURL\);/);
     assert.match(APP_JS, /\[CACHE\]/, "el log dice que el dato viene de la cache");
 });
 
-test("app.js y logica.js siguen en ASCII puro", () => {
-    for (const f of ["app.js", "logica.js"]) {
+test("app.js, logica.js y yahoo_ue.js siguen en ASCII puro", () => {
+    for (const f of ["app.js", "logica.js", "yahoo_ue.js"]) {
         const texto = fs.readFileSync(path.join(__dirname, "..", "docs", f), "utf8");
         assert.ok(/^[\x00-\x7F]*$/.test(texto), f + " contiene caracteres no ASCII");
     }

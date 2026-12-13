@@ -1,7 +1,12 @@
 """
-Universo de empresas: la cartera del ETF iShares IWV (Russell 3000), en
-permanentes/russell3000_bruto.csv, tal como se descarga de la web del ETF
-(diseno_funcional.md 9.1; mismo fichero y mismos filtros que bolsa).
+Universo de empresas (rutas.universo_csv):
+  - EE. UU.: la cartera del ETF iShares IWV (Russell 3000), en
+    permanentes/russell3000_bruto.csv, tal como se descarga de la web del ETF
+    (diseno_funcional.md 9.1; mismo fichero y mismos filtros que bolsa);
+  - UE (config/configuracion_ue.yml): permanentes/indices_ue.csv, copia del de
+    bolsa, con el mismo formato (cabecera "Fund Holdings as of", linea en
+    blanco y tabla con Ticker, Name, Asset Class, Exchange...) y tickers de
+    Yahoo (SAP.DE, ITX.MC); diseno_funcional.md 10.1.
 
 Se queda solo con acciones cotizadas, un ticker por fila: fuera futuros,
 efectivo, valores sin mercado ("NO MARKET", "Non-Nms"), CVR, escrow, derechos
@@ -20,7 +25,7 @@ _NO_ACCION = re.compile(r"\bCVR\s*$|\bESCROW\b|\bRIGHTS\b", re.I)
 _CLASE = re.compile(r"\bCLASS ([A-Z])\s*$")
 
 
-def _filas(ruta: Path) -> list[dict]:
+def filas_universo(ruta: Path) -> list[dict]:
     """Filas del CSV desde la cabecera 'Ticker' (iShares antepone datos del fondo)."""
     with open(ruta, encoding="utf-8-sig", newline="") as f:
         lineas = f.read().splitlines()
@@ -54,9 +59,10 @@ def leer_universo(ruta: Path) -> tuple[list[str], dict]:
     ruta = Path(ruta)
     if not ruta.exists():
         raise FileNotFoundError(
-            f"No existe {ruta}: descarga la cartera de iShares IWV ('Detailed Holdings and "
-            f"Analytics', CSV) y guardala con ese nombre (diseno_informatico.md 10.2)")
-    filas = _filas(ruta)
+            f"No existe {ruta}: en EE. UU., descarga la cartera de iShares IWV ('Detailed Holdings "
+            f"and Analytics', CSV); en la UE, copia permanentes/indices_ue.csv de bolsa. Guardala con "
+            f"ese nombre (diseno_informatico.md 10.2)")
+    filas = filas_universo(ruta)
     tickers, alias, vistos = [], {}, set()
     for f in filas:
         t = normalizar_ticker(f.get("Ticker"))

@@ -9,6 +9,13 @@ body {
   color: #555;
 }
 
+/* Rotulo "Mercado: ..." (app.js, segun ?mercado=) */
+.mercado {
+  margin-top: -6px;
+  font-size: 0.9em;
+  color: #555;
+}
+
 input, select, button {
   margin: 5px 0;
   padding: 5px;
