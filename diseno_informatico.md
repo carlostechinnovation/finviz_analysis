@@ -66,7 +66,7 @@ tests/
 ├── cache.test.js                tests de la cache local (caducidad a los 20 min, purga, almacen lleno o
                                   bloqueado, ?sin_cache, peticiones estimadas) con un localStorage falso
 ├── orden.test.js                tests de evaluacion de casillas, pesos/tramos, patrimonio negativo,
-                                  puntuacion, sufijo "(poco)", escala de color y orden de columnas,
+                                  puntuacion, sufijo "(poco)" y gris claro, escala de color y orden de columnas,
                                   mas comprobaciones estaticas de index.html / app.js / style.css
                                   (dilucion sin datos en rojo, marcas data-* de lectura automatica)
 ├── sectores.test.js             tests de la exclusion de sectores (lista de sectores, extraeSector,
@@ -150,7 +150,7 @@ La web no usa `modulos/`, `sql/` ni `permanentes/`: son del proceso semanal. Ver
    4. Pinta, con ese orden de columnas:
       - Cabecera dinámica (`pintaCabecera`): `Filtro | Condición Screener | Descripción` + una columna por ticker.
       - Fila `Orden entrada` (`pintaFilaOrdenEntrada`, clase `.fila-orden`, gris claro): posición 1, 2, 3… de cada ticker en el textbox, contando también las empresas ocultas. Solo si `hayVariasEmpresas` (2 o más visibles).
-      - Fila `Orden por filtros cumplidos` (`pintaFilaPuntos` → `celdaPuntos`, clase `.fila-puntos`; "Condición Screener" vacía y "Descripción" = `Puntos`): los puntos de cada ticker, con el sufijo `(poco)` por debajo de `PUNTOS_MINIMOS_COMPRA` = 16 (`logica.js:textoPuntos`) y los atributos `data-*` del paso 0.
+      - Fila `Orden por filtros cumplidos` (`pintaFilaPuntos` → `celdaPuntos`, clase `.fila-puntos`; "Condición Screener" vacía y "Descripción" = `Puntos`): los puntos de cada ticker, con el sufijo `(poco)` por debajo de `PUNTOS_MINIMOS_COMPRA` = 16 (`logica.js:textoPuntos`), clase `.pocos-puntos` (gris claro, `logica.js:clasePuntos`) en ese mismo caso y los atributos `data-*` del paso 0.
       - Fila de dilución (`pintaFilaDilucion` → `celdaDilucion`, con la columna Descripción vacía): verde (`.ok-1`) por debajo del umbral, rojo oscuro y negrita (`.nok-4` y `.dilucion-alerta`) con `ALERTA POR DILUCIÓN: +XX% en 1 año` si lo supera, rojo claro (`.nok-1`) con `(SIN DATOS: ver a mano)` (`TEXTO_DILUCION_SIN_DATOS`) si no hay datos en SEC EDGAR, y naranja (`.na`) con `(pendiente)` mientras no han llegado.
       - Fila `Sector` (`pintaFilaSector` → `celdaSector`, sin color): el nombre del sector de Finviz (`nombreSector`), `(desconocido)` si no se conoce y `(pendiente)` en naranja mientras no ha llegado la ficha.
       - Una fila por filtro (`pintaFilaFiltro`): el valor va **dentro** de la celda de su ticker y el color (verde `.ok-N` / rojo `.nok-N` / naranja `.na`) indica `CUMPLE` / `INCUMPLE` / `N/A`, y `N` (1 a 4) la intensidad. La clase la decide `logica.js:claseCasilla`, y el nivel, `logica.js:nivelGrado`, que lo lee de los tramos de `PESOS_FILTROS` sin repetir límites (regla en `diseno_funcional.md` §7.8). Un `INCUMPLE` en los filtros de `FILTROS_CRITICOS` (LT Debt/Eq y Market Cap) añade la clase `.critico` (borde oscuro y negrita).

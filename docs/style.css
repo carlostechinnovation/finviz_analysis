@@ -139,6 +139,11 @@ th a {
   font-weight: bold;
 }
 
+/* Menos de 16 puntos (sufijo "(poco)"): gris claro, como en el email semanal. */
+.fila-puntos td.pocos-puntos {
+  background-color: #ececec;
+}
+
 .dilucion-alerta {
   font-weight: bold;
 }

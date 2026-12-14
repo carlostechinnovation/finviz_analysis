@@ -17,7 +17,7 @@ const {
     ordenaTickers, hayVariasEmpresas, extraeDatosMarkdown, compara,
     FILTROS, ORDEN, UMBRAL_DILUCION_PCT,
     PESOS_FILTROS, PUNTOS_ALERTA_DILUCION, ORDEN_ENTRADA, ORDEN_PUNTOS,
-    PUNTOS_MINIMOS_COMPRA, TEXTO_DILUCION_SIN_DATOS, textoPuntos,
+    PUNTOS_MINIMOS_COMPRA, TEXTO_DILUCION_SIN_DATOS, textoPuntos, clasePuntos, CLASE_POCOS_PUNTOS,
     claseCasilla, nivelGrado, CLASE_CRITICO, FILTROS_CRITICOS, NIVEL_MAXIMO
 } = require("../docs/logica.js");
 
@@ -514,6 +514,17 @@ test("textoPuntos: por debajo de 16 puntos se anade '(poco)'", () => {
     assert.equal(textoPuntos(-89), "-89 (poco)");
     assert.equal(textoPuntos(16), "16");
     assert.equal(textoPuntos(19.5), "19.5");
+});
+
+test("clasePuntos: por debajo de 16 puntos la casilla va en gris claro", () => {
+    assert.equal(clasePuntos(15.75), CLASE_POCOS_PUNTOS);
+    assert.equal(clasePuntos(0), CLASE_POCOS_PUNTOS);
+    assert.equal(clasePuntos(16), "");
+    assert.equal(clasePuntos(19.5), "");
+    const css = fs.readFileSync(path.join(DOCS, "style.css"), "utf8");
+    assert.ok(css.includes(".fila-puntos td." + CLASE_POCOS_PUNTOS + " {"));
+    const app = fs.readFileSync(path.join(DOCS, "app.js"), "utf8");
+    assert.match(app, /const clase = clasePuntos\(puntos\);/);
 });
 
 // --- Comprobaciones estaticas de la pagina ---

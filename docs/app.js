@@ -927,7 +927,8 @@ function pintaFilaOrdenEntrada(columnas, tickers) {
 }
 
 /**
- * Celda de puntos de un ticker: el texto de textoPuntos y, para lectura
+ * Celda de puntos de un ticker: el texto de textoPuntos, la clase de
+ * clasePuntos (gris claro por debajo de 16 puntos) y, para lectura
  * automatica (p. ej. el backtest de bolsa con un navegador sin ventana),
  * atributos data-* que el usuario no ve: data-ticker, data-puntos,
  * data-sin-ficha ("1" si la ficha de Finviz falta o sigue pendiente),
@@ -943,7 +944,8 @@ function pintaFilaOrdenEntrada(columnas, tickers) {
  * @returns {string} HTML del <td>.
  */
 function celdaPuntos(ticker, puntos, sinFicha, dilucion, motivo, precio) {
-    return '<td data-ticker="' + textoPlano(ticker) + '" data-puntos="' + textoPlano(puntos) +
+    const clase = clasePuntos(puntos);
+    return '<td' + (clase ? ' class="' + clase + '"' : "") + ' data-ticker="' + textoPlano(ticker) + '" data-puntos="' + textoPlano(puntos) +
         '" data-sin-ficha="' + (sinFicha ? "1" : "0") + '" data-dilucion="' + dilucion +
         '" data-motivo="' + textoPlano(sinFicha ? motivo : "") +
         '" data-precio="' + textoPlano(precio || "") + '">' +

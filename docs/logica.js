@@ -731,6 +731,8 @@ const NIVEL_MAXIMO = 4;
 // los emails de bolsa): su casilla de puntos lleva el sufijo "(poco)".
 const PUNTOS_MINIMOS_COMPRA = 16;
 const SUFIJO_POCOS_PUNTOS = "(poco)";
+// ...y ademas va en gris claro (style.css).
+const CLASE_POCOS_PUNTOS = "pocos-puntos";
 // Fila de dilucion sin datos en SEC EDGAR: se pinta en rojo para revisarla a mano.
 const TEXTO_DILUCION_SIN_DATOS = "(SIN DATOS: ver a mano)";
 const ETIQUETA_VALOR_CONTABLE = "Book/sh";
@@ -954,6 +956,16 @@ function textoPuntos(puntos) {
     return puntos < PUNTOS_MINIMOS_COMPRA
         ? String(puntos) + " " + SUFIJO_POCOS_PUNTOS
         : String(puntos);
+}
+
+/**
+ * Clase CSS de la casilla de puntos: CLASE_POCOS_PUNTOS (gris claro) por
+ * debajo de PUNTOS_MINIMOS_COMPRA, la misma condicion que el sufijo "(poco)".
+ * @param {number} puntos Puntos de la empresa.
+ * @returns {string} Clase CSS, o "" si llega al umbral.
+ */
+function clasePuntos(puntos) {
+    return puntos < PUNTOS_MINIMOS_COMPRA ? CLASE_POCOS_PUNTOS : "";
 }
 
 // Etiqueta del precio en la tabla de fundamentales de Finviz (.snapshot-table2).
@@ -1267,7 +1279,8 @@ if (typeof module !== "undefined" && module.exports) {
         SELECTOR_FICHA_FINVIZ, esSinContenidoSelector, minutosEstimados, peticionesEstimadas,
         PESOS_FILTROS, PUNTOS_ALERTA_DILUCION, ETIQUETA_VALOR_CONTABLE,
         FILTROS_CRITICOS, CLASE_CRITICO, NIVEL_MAXIMO, nivelGrado, claseCasilla,
-        PUNTOS_MINIMOS_COMPRA, SUFIJO_POCOS_PUNTOS, TEXTO_DILUCION_SIN_DATOS, textoPuntos,
+        PUNTOS_MINIMOS_COMPRA, SUFIJO_POCOS_PUNTOS, CLASE_POCOS_PUNTOS, TEXTO_DILUCION_SIN_DATOS,
+        textoPuntos, clasePuntos,
         ETIQUETA_PRECIO, textoPrecio,
         ORDEN_ENTRADA, ORDEN_PUNTOS, MIN_TICKERS_PARA_ORDENAR,
         ordenaFiltros, estadoDeValor, hayPatrimonioNegativo, evaluaFiltro, evaluaTabla,
