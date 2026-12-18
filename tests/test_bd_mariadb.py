@@ -5,6 +5,7 @@ el fichero de secretos. Usa el schema finvizanalysis_test y lo borra al final.
 import datetime as dt
 import os
 
+import pandas as pd
 import pytest
 
 from modulos.bd.logica import RepositorioMariaDB
@@ -35,7 +36,9 @@ def test_crea_guarda_sustituye_y_lee(repo):
     assert repo.tickers_con_dato(f) == {"AAA", "BBB"}
     repo.guardar(dt.date(2026, 11, 21), [("AAA", 17.0, 350.0)])
     assert repo.fecha_mas_reciente() == f
-    df = repo.historico().set_index("ticker")
+    df = repo.historico()
+    assert len(df) == 3                             # AAA en dos fechas y BBB en una
+    df = df[pd.to_datetime(df["fecha"]).dt.date == f].set_index("ticker")
     assert df.loc["AAA", "puntos_solvencia"] == 18.0 and df.loc["AAA", "precio"] == 355.0
     assert df.loc["BBB", "puntos_solvencia"] == -81.5 and df["precio"].isna().sum() == 1
     assert repo.tamano_bytes() > 0
