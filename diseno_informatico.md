@@ -396,6 +396,7 @@ Los tests de pytest cubren:
 - los `diff_*`, la tolerancia, el top y el bottom, Spearman y Benjamini-Hochberg;
 - los formatos y colores del informe;
 - la configuración y el email;
+- la división en sentencias de `sql/crear_solvencia.sql`, sin MariaDB (`test_bd_sql.py`): un `;` dentro de un `COMMENT` no corta la sentencia;
 - el modo UE (`test_modo_ue.py`, §14.5);
 - el guardián de secretos del repositorio público (§12).
 

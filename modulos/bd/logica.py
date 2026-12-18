@@ -11,6 +11,7 @@ guardar() es idempotente: repetir un ticker en la misma fecha lo sustituye
 """
 import datetime as dt
 import logging
+import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -21,6 +22,13 @@ logger = logging.getLogger(__name__)
 
 COLUMNAS = ["fecha", "ticker", "puntos_solvencia", "precio"]
 RUTA_SQL_CREAR = Path(__file__).resolve().parents[2] / "sql" / "crear_solvencia.sql"
+
+
+def dividir_sentencias(sql: str) -> list[str]:
+    """Sentencias de un script SQL, sin las lineas de comentario "--". Solo
+    separa el ";" que termina una linea: uno dentro de un COMMENT no corta."""
+    cuerpo = "\n".join(ln for ln in sql.splitlines() if not ln.strip().startswith("--"))
+    return [s.strip() for s in re.split(r";[ \t]*$", cuerpo, flags=re.MULTILINE) if s.strip()]
 
 
 class Repositorio(ABC):
@@ -99,10 +107,8 @@ class RepositorioMariaDB(Repositorio):
     def asegurar_tabla(self) -> None:
         from sqlalchemy import text
         sql = RUTA_SQL_CREAR.read_text(encoding="utf-8").format(schema=self.schema, tabla=self.tabla)
-        sentencias = [s.strip() for s in "\n".join(
-            ln for ln in sql.splitlines() if not ln.strip().startswith("--")).split(";") if s.strip()]
         with self.motor.begin() as con:
-            for s in sentencias:
+            for s in dividir_sentencias(sql):
                 con.execute(text(s))
 
     def guardar(self, fecha, filas) -> int:
