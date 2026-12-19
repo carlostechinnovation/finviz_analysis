@@ -1,10 +1,10 @@
 {
   "proyecto": "finviz_analysis",
-  "actualizado": "2026-12-19",
+  "actualizado": "2026-12-20",
   "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
   "leyenda": {
     "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
-    "estado": "pendiente, implementada o descartada (las descartadas se conservan con su motivo para no volver a discutirlas).",
+    "estado": "sin implementar = no está en el código; implementado pendiente de probar = está en el código, pero falta verla funcionar en producción o medir si mejora el resultado: el campo pendiente dice qué falta. Cuando una se da por probada o se descarta, se quita de este fichero: las quitadas, con el motivo de las descartadas, están en el historial de git (hasta el 2026-12-20, en el commit d25e7d3). Antes de proponer una idea nueva, mirar ahí si ya se descartó. Un id citado que no está aquí es de una quitada.",
     "impacto_estimado": "Estimaciones aproximadas, no medidas. cobertura = empresas con puntos; peticiones_proxy = carga sobre r.jina.ai (cupo de 20 por minuto y por IP); tiempo_calculo = duración del ciclo semanal; almacenamiento = disco y MariaDB.",
     "linea_base": "EE. UU.: ciclo semanal de unas 2.580 empresas del Russell 3000, unas 6 h (27-nov-2026: 2.565 con puntos, 5 h 54 min, 0 bloqueos); de 2 a 4 peticiones al proxy por empresa (ficha de Finviz y SEC EDGAR)."
   },
@@ -13,8 +13,11 @@
       "id": "FA-INFORME-ORDEN",
       "titulo": "Tabla del adjunto ordenable pinchando en la cabecera",
       "tipo": "capacidad",
-      "estado": "implementada",
+      "estado": "implementado pendiente de probar",
       "fecha_estado": "2026-12-19",
+      "pendiente": [
+        "git pull en el servidor y probar la ordenación por cabecera en el adjunto del siguiente ciclo."
+      ],
       "descripcion": "Petición de Carlos del 2026-12-19 tras el email del ciclo del 18-dic-2026. En el HTML adjunto, pinchar en un campo de la cabecera ordena la tabla por él y pinchar otra vez invierte el orden. Al abrir, diff_last_week descendente, como antes. La primera vez, los números y la fecha van de mayor a menor y los textos de la A a la Z; las celdas sin dato van siempre al final y los empates, por ticker. Es compatible con los filtros. Vale para EE. UU. y la UE.",
       "fundamento": "Permite mirar el mismo detalle por puntos, por sector o por cualquier horizonte sin exportarlo a una hoja de cálculo (diseno_funcional §9.5).",
       "coste_implantacion": "Bajo: JS_ORDEN y data-v en modulos/informe y tests.",
@@ -29,8 +32,11 @@
       "id": "FA-INFORME-SECTOR",
       "titulo": "Sector en el email y en el adjunto, y filtros por puntos y por sector en el adjunto",
       "tipo": "capacidad",
-      "estado": "implementada",
+      "estado": "implementado pendiente de probar",
       "fecha_estado": "2026-12-19",
+      "pendiente": [
+        "git pull en el servidor y revisar la columna Sector y los filtros en el adjunto del siguiente ciclo."
+      ],
       "descripcion": "Petición de Carlos del 2026-12-19 tras el email del ciclo del 18-dic-2026. (1) En las tablas Top y Bottom del email, la columna «Dif. %» pasa a llamarse «Dif.% última semana» y se añade «Sector». (2) En el HTML adjunto se añaden la columna «Sector», la casilla «Con 16 puntos o más» (marcada al abrir) y el filtro «Excluir sectores» de la web. Los filtros se suman al buscador por ticker y el contador dice cuántas empresas oculta cada uno (decisión de Carlos, frente a que el buscador ignorase los demás filtros). Vale para EE. UU. y la UE. Sector de EE. UU.: el GICS de la cartera del IWV traducido a los 11 de Finviz, como en bolsa. Descartado por Carlos: leer el sector exacto de la web con una marca data-sector y guardarlo en MariaDB, solo o con el IWV de respaldo; coincidiría siempre con la web, pero cambiaría la web y las dos tablas, y no serviría para los ciclos ya hechos.",
       "fundamento": "Por debajo de 16 puntos la empresa no es candidata (diseno_funcional §7.6), y excluir sectores con apalancamiento estructural es práctica habitual (§7.9). GICS es una clasificación contrastada (§9.5, referencia [53]).",
       "coste_implantacion": "Bajo: modulos/universo/sectores.py (compartido con sectores_ue.py), modulos/informe y tests.",
@@ -45,8 +51,11 @@
       "id": "FA-EMAIL-SOLVENTES",
       "titulo": "Resumen del email centrado en las empresas solventes (>= 16 puntos) y tickers enlazados a su ficha de Finviz",
       "tipo": "capacidad",
-      "estado": "implementada",
+      "estado": "implementado pendiente de probar",
       "fecha_estado": "2026-12-13",
+      "pendiente": [
+        "Revisar el email del siguiente ciclo semanal con el código actualizado."
+      ],
       "descripcion": "Petición de Carlos del 2026-12-13 tras el email del ciclo del 11-dic-2026. (1) Las estadísticas de puntos de la última ejecución (mínimo, media, máximo, desviación típica) solo cuentan las empresas con >= 16 puntos, y dicen cuántas son y de cuántas disponibles. (2) La línea «Hay N empresas (de M) que tienen >= 16 puntos» añade «--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya.». (3) El Top 10 que más suben solo admite empresas que ahora tienen >= 16 puntos: se eligen por la diferencia en puntos y se muestran por Dif. % descendente. (4) El Bottom 10 que más bajan solo admite las que continúan con >= 16 puntos: se eligen y se muestran por la diferencia en puntos, de la que más baja a la que menos (Carlos eligió estos dos criterios frente a elegir u ordenar por Dif. %, que se dispara con bases pequeñas). (5) En el HTML del cuerpo, el ticker de las dos tablas enlaza a https://finviz.com/stock?t=<ticker>&p=w.",
       "fundamento": "Por debajo de 16 puntos la empresa no es candidata (diseno_funcional §7.6), así que su evolución no aporta al resumen; con el universo entero, las caídas al −99 por dilución dominaban las estadísticas y las tablas (p. ej. mínimo −112,87 y media 0,62 el 11-dic-2026). La variación porcentual se dispara con bases pequeñas (diseno_funcional §9.4, referencia [36]), por eso la selección sigue siendo por puntos.",
       "coste_implantacion": "Bajo: analisis.estadisticas_puntos y analisis.movimientos con el umbral, celda Enlace en modulos/informe y tests.",
@@ -58,27 +67,16 @@
       }
     },
     {
-      "id": "FA-CACHE-WEB",
-      "titulo": "Caché local de 20 minutos en la web: no se vuelven a pedir la ficha ni la dilución de una empresa consultada hace poco",
-      "tipo": "capacidad",
-      "estado": "implementada",
-      "fecha_estado": "2026-12-09",
-      "descripcion": "La caché HTTP del navegador no sirve: r.jina.ai responde «Vary: *» y sin max-age (comprobado el 2026-12-09), y GitHub Pages no deja fijar cabeceras. La web guarda en localStorage, por empresa, la ficha de Finviz (campos y sector) y la dilución de SEC EDGAR con la hora de descarga, y las reutiliza durante 20 minutos (CACHE_TTL_MS, docs/logica.js §8). Solo se guardan resultados buenos: un fallo o una dilución «sin datos» se vuelven a pedir. Decisiones de Carlos del 2026-12-09: opción localStorage (frente a sessionStorage o IndexedDB), cachear todo lo necesario para pintar cada empresa, anotar en el log que el dato viene de la caché y su hora, y parámetro ?sin_cache para obligar a descargarlo todo. El proceso semanal lo usa siempre (url_lote).",
-      "fundamento": "Frescura por antigüedad del dato, como el max-age de HTTP (RFC 9111, §4.2). Las cuentas de una empresa cambian como mucho cada trimestre; lo único que se mueve dentro de 20 minutos es el precio y los criterios técnicos, que pueden ir hasta 20 minutos por detrás.",
-      "coste_implantacion": "Bajo: creaCache en logica.js, conCache en app.js, sin_cache en url_lote y tests (tests/cache.test.js).",
-      "impacto_estimado": {
-        "cobertura": "0",
-        "peticiones_proxy": "0 al repetir una comparación antes de 20 min (antes de 2 a 4 por empresa); sin cambio para el proceso semanal",
-        "tiempo_calculo": "una comparación repetida pasa de minutos a menos de 1 s; sin cambio para el proceso semanal",
-        "almacenamiento": "unos pocos KB por empresa en localStorage del navegador"
-      }
-    },
-    {
       "id": "FA-UE",
       "titulo": "Modo UE: la misma web y el mismo proceso semanal para las empresas del DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX",
       "tipo": "capacidad",
-      "estado": "implementada",
+      "estado": "implementado pendiente de probar",
       "fecha_estado": "2026-12-13",
+      "pendiente": [
+        "En el servidor: git pull, copiar indices_ue.csv y lanzar --comprobar con la configuración UE (diseno_informatico.md §14.4).",
+        "Crear la tarea FinvizAnalysis_Solvencia_UE_Diaria: el 2026-12-19 no estaba dada de alta.",
+        "Validar el primer ciclo semanal UE y su email."
+      ],
       "descripcion": "Finviz solo cubre acciones de EE. UU., así que la ficha de cada empresa europea se construye con datos de Yahoo y se le aplica la misma puntuación de solvencia. Decisiones de Carlos del 2026-12-02: (1) MISMO REPOSITORIO, no un finviz_analysis_ue aparte, para no duplicar docs/logica.js (filtros, pesos, tramos, dilución, orden, sectores y cola del proxy) ni los módulos de Python del proceso semanal. (2) WEB ESTÁTICA con datos de Yahoo pedidos desde el navegador a través de r.jina.ai, como hoy con Finviz: no se publica ni se redistribuye ningún dato. (3) UNIVERSO: los 6 índices de BOLSA UE (unas 190 empresas, el mismo permanentes/indices_ue.csv que bolsa, fuera de git como el del Russell 3000). (4) CICLO SEMANAL, como en EE. UU. (5) MISMOS PESOS, TRAMOS Y UMBRAL DE 16 PUNTOS en la v1, con revisión tras unos 8 ciclos (FA-UE-CALIBRACION). (6) RATIOS DE YAHOO cuando ya los publica calculados; solo se calculan los que faltan. (7) EMAIL «SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)».",
       "web": "Parámetro ?mercado=ue (por defecto, eeuu: la web de EE. UU. no cambia). Interfaz de fuente de fichas con dos implementaciones y una factoría por mercado: FuenteFinviz (lo actual: ficha de Finviz + SEC EDGAR) y FuenteYahooUE. Las dos devuelven los datos con las MISMAS etiquetas que la ficha de Finviz (P/E, Debt/Eq, LT Debt/Eq, Book/sh, Price...), así que evaluaFiltro, puntosEmpresa, la escala de color, el orden y las marcas data-* (interfaz pública que leen bolsa y el proceso semanal) no cambian. Tickers con el sufijo de Yahoo (SAP.DE, ITX.MC, ENEL.MI...). El enlace de cada columna va a la ficha de Yahoo. logica.js y app.js siguen en ASCII puro.",
       "peticiones_por_empresa": "3, todas comprobadas el 2026-12-02 a través de r.jina.ai con SAP.DE y OMV.VI (HTTP 200, cabeceras CORS abiertas, x-ratelimit-limit 20 por minuto): (a) gráfico query1.finance.yahoo.com/v8/finance/chart/<T>?range=5y&interval=1d&events=div,split (JSON: velas, precio y splits); (b) query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/<T>?type=... (JSON: balance, resultados y acciones en circulación por trimestre y por año); (c) la página finance.yahoo.com/quote/<T>/key-statistics/ (Market Cap, P/E, Forward P/E, P/S, EV/Revenue, Operating Margin, Total Debt/Equity, Current Ratio, Book Value Per Share, Gross Profit, % Held by Institutions, Float). En EE. UU. son de 2 a 4.",
@@ -105,7 +103,7 @@
       "id": "FA-UE-CALIBRACION",
       "titulo": "Revisar pesos, tramos y umbral de 16 puntos en la UE tras unos 8 ciclos",
       "tipo": "rigor",
-      "estado": "pendiente",
+      "estado": "sin implementar",
       "fecha_estado": "2026-12-02",
       "descripcion": "La v1 usa en la UE los mismos pesos y el mismo umbral que en EE. UU. (decisión del 2026-12-02). Tras unos 8 ciclos se compara la distribución de puntos UE con la de EE. UU. y se revisa: (a) la NIIF 16 lleva los arrendamientos a la deuda financiera, así que Debt/Eq y LT Debt/Eq salen más altos en distribución, aerolíneas y telecomunicaciones; (b) sin Short Float el máximo teórico es 25,01 y no 26,31 (16 puntos equivalen a unos 15,2 en proporción); (c) Market Cap y ATR se leen en euros con umbrales pensados en dólares; (d) muchas empresas publican cuentas cada semestre (Directiva 2013/50/UE), así que sus ratios cambian con menos frecuencia. Cualquier cambio se aplica solo con ?mercado=ue y se anota la fecha, porque rompe la comparabilidad de la serie.",
       "como_medir": "Percentiles de puntos y de cada ratio de solvencia por sector, UE frente a EE. UU.; proporción de empresas con 16 puntos o más; y, cuando exista, la rentabilidad a posteriori de las compras de 16 puntos o más que medirá bolsa (BOLSA-UE-FINVIZ en bolsa/mejoras.json).",
@@ -122,7 +120,7 @@
       "id": "FA-UE-CONTRATO-RATIOS",
       "titulo": "Casos de prueba comunes entre la ficha UE de la web (JS) y ratios_ue.py de bolsa (Python)",
       "tipo": "rigor",
-      "estado": "pendiente",
+      "estado": "sin implementar",
       "fecha_estado": "2026-12-02",
       "descripcion": "Los ratios que Yahoo no da calculados (LT Debt/Eq, Gross Margin, técnicos, dilución) se calcularán en dos lenguajes: en la web (JS) y en ratios_ue.py de BOLSA UE (Python). Para que no diverjan, un mismo juego de fixtures (respuestas de Yahoo guardadas) con los resultados esperados, que pasan los tests de los dos proyectos. Si un resultado cambia en uno, el test del otro falla hasta alinearlos. Se reduce al mínimo el código duplicado porque los demás ratios se toman ya calculados de Yahoo.",
       "fundamento": "Parnas (1972): la interfaz entre módulos es el contrato que hay que vigilar.",
@@ -138,7 +136,7 @@
       "id": "FA-UE-CORTOS",
       "titulo": "Short Float UE con las posiciones cortas netas publicadas por los supervisores (fase 2)",
       "tipo": "capacidad",
-      "estado": "pendiente",
+      "estado": "sin implementar",
       "fecha_estado": "2026-12-02",
       "descripcion": "El Reglamento (UE) n.º 236/2012 obliga a publicar las posiciones cortas netas desde el 0,5 % del capital. Su suma es una cota inferior del short float, publicada por seis supervisores (BaFin, AMF, CNMV, CONSOB, AFM y FMA) con formatos distintos. Encaja con la fase 2 de BOLSA UE, que necesita la misma fuente: conviene descargarla una sola vez (en bolsa) y que la web la lea de un fichero estático o de la propia fuente. Mientras no exista, Short Float es N/A y vale 0.",
       "fundamento": "Boehmer, Jones y Zhang (2008); Jones, Reed y Waller (2016); Dechow et al. (2001).",
@@ -148,66 +146,6 @@
         "peticiones_proxy": "+ 0-6 por ciclo, según dónde se descargue",
         "tiempo_calculo": "+ minutos",
         "almacenamiento": "pocos MB"
-      }
-    },
-    {
-      "id": "FA-UE-REPO-NUEVO",
-      "titulo": "Proyecto y repositorio aparte finviz_analysis_ue",
-      "tipo": "capacidad",
-      "estado": "descartada",
-      "fecha_estado": "2026-12-02",
-      "descripcion": "Descartado por Carlos el 2026-12-02 en favor del modo UE en este repositorio (FA-UE). Habría copiado docs/logica.js, app.js y los módulos del proceso semanal: cada corrección se tendría que hacer dos veces. También se descartó la variante de repositorio nuevo que carga logica.js desde la web publicada de finviz_analysis, por el acoplamiento de versiones entre dos repositorios.",
-      "coste_implantacion": "—",
-      "impacto_estimado": {
-        "cobertura": "igual que FA-UE",
-        "peticiones_proxy": "igual que FA-UE",
-        "tiempo_calculo": "igual que FA-UE",
-        "almacenamiento": "igual que FA-UE"
-      }
-    },
-    {
-      "id": "FA-UE-JSON-BOLSA",
-      "titulo": "Fichas UE generadas por bolsa y publicadas en el repositorio",
-      "tipo": "capacidad",
-      "estado": "descartada",
-      "fecha_estado": "2026-12-02",
-      "descripcion": "Descartado el 2026-12-02: ratios_ue.py de bolsa habría escrito cada día las fichas en un JSON dentro de docs/. Habría una sola implementación de las fórmulas, pero se redistribuirían públicamente datos de Yahoo y el servidor necesitaría hacer git push automático. También se descartó la variante solo en Python, sin web UE, porque obligaba a portar la puntuación de logica.js a Python.",
-      "coste_implantacion": "—",
-      "impacto_estimado": {
-        "cobertura": "igual que FA-UE",
-        "peticiones_proxy": "0",
-        "tiempo_calculo": "menor",
-        "almacenamiento": "un JSON diario en el repositorio público"
-      }
-    },
-    {
-      "id": "FA-UE-UNIVERSO-AMPLIO",
-      "titulo": "Universo UE más amplio (índices de mediana capitalización o STOXX Europe 600)",
-      "tipo": "capacidad",
-      "estado": "descartada",
-      "fecha_estado": "2026-12-02",
-      "descripcion": "Descartado para la v1 el 2026-12-02: se usan los 6 índices de BOLSA UE para que las dos series se puedan cruzar. Añadir MDAX, SBF 120 y similares (unas 600-700 empresas en euros) multiplicaría por tres la duración y los huecos de Yahoo en las pequeñas. El STOXX Europe 600 metería otras divisas (GBP, CHF, SEK...) con umbrales en dólares por convertir. Se puede reabrir si la v1 funciona bien.",
-      "coste_implantacion": "—",
-      "impacto_estimado": {
-        "cobertura": "+ 400-500 empresas",
-        "peticiones_proxy": "× 3",
-        "tiempo_calculo": "unas 2 h por ciclo",
-        "almacenamiento": "× 3"
-      }
-    },
-    {
-      "id": "FA-UE-DIARIO",
-      "titulo": "Ciclo UE diario en vez de semanal",
-      "tipo": "diagnóstico",
-      "estado": "descartada",
-      "fecha_estado": "2026-12-02",
-      "descripcion": "Descartado el 2026-12-02: con unas 190 empresas cabría a diario, pero las cuentas cambian como mucho cada trimestre (cada semestre en muchas europeas). Un ciclo diario añadiría sobre todo el ruido de los criterios técnicos y del precio, y obligaría a redefinir los diff_* y la correlación, que son semanales. Se mantiene el ciclo semanal de EE. UU.",
-      "coste_implantacion": "—",
-      "impacto_estimado": {
-        "cobertura": "0",
-        "peticiones_proxy": "× 5",
-        "tiempo_calculo": "unos 35 min al día",
-        "almacenamiento": "× 5"
       }
     }
   ],

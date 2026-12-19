@@ -66,8 +66,9 @@ Se siguen las normas globales de documentacion:
 
 No se crean otros ficheros `.md` explicativos ademas de estos tres.
 
-- `mejoras.json` — mejoras implementadas, pendientes y descartadas, con su
-  motivo, coste e impacto estimados (mismo formato que el de bolsa). Ahi esta
+- `mejoras.json` — solo mejoras "sin implementar" o "implementado pendiente de
+  probar" (las probadas y descartadas, en el historial de git), con su coste e
+  impacto estimados (mismo formato que el de bolsa). Ahi esta
   el modo UE (`?mercado=ue`, mejoras FA-UE*): FA-UE implementada el
   2026-12-13 (`docs/yahoo_ue.js`, `config/configuracion_ue.yml`, tabla
   `solvencia_ue`); `docs/yahoo_ue.js` tambien va en ASCII puro.
