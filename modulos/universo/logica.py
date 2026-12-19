@@ -51,10 +51,10 @@ def alias_clase(ticker: str, nombre: str) -> str | None:
     return None
 
 
-def leer_universo(ruta: Path) -> tuple[list[str], dict]:
+def empresas_universo(ruta: Path) -> list[tuple[str, dict]]:
     """
-    Devuelve (tickers en el orden del CSV, alias de repesca {ticker: alias}).
-    Lanza FileNotFoundError si falta el fichero.
+    [(ticker, fila del CSV)] de las acciones cotizadas, una por ticker y en el
+    orden del CSV. Lanza FileNotFoundError si falta el fichero.
     """
     ruta = Path(ruta)
     if not ruta.exists():
@@ -63,7 +63,7 @@ def leer_universo(ruta: Path) -> tuple[list[str], dict]:
             f"and Analytics', CSV); en la UE, copia permanentes/indices_ue.csv de bolsa. Guardala con "
             f"ese nombre (diseno_informatico.md 10.2)")
     filas = filas_universo(ruta)
-    tickers, alias, vistos = [], {}, set()
+    empresas, vistos = [], set()
     for f in filas:
         t = normalizar_ticker(f.get("Ticker"))
         if not _TICKER_VALIDO.match(t) or t in vistos:
@@ -72,13 +72,20 @@ def leer_universo(ruta: Path) -> tuple[list[str], dict]:
             continue
         if _SIN_MERCADO.search(str(f.get("Exchange", ""))):
             continue
-        nombre = str(f.get("Name", ""))
-        if _NO_ACCION.search(nombre):
+        if _NO_ACCION.search(str(f.get("Name", ""))):
             continue
         vistos.add(t)
-        tickers.append(t)
-        a = alias_clase(t, nombre)
-        if a:
-            alias[t] = a
-    logger.info("Universo: %d tickers de %d filas de %s", len(tickers), len(filas), ruta.name)
-    return tickers, alias
+        empresas.append((t, f))
+    logger.debug("%s: %d empresas de %d filas", ruta.name, len(empresas), len(filas))
+    return empresas
+
+
+def leer_universo(ruta: Path) -> tuple[list[str], dict]:
+    """
+    Devuelve (tickers en el orden del CSV, alias de repesca {ticker: alias}).
+    Lanza FileNotFoundError si falta el fichero.
+    """
+    empresas = empresas_universo(ruta)
+    candidatos = {t: alias_clase(t, f.get("Name")) for t, f in empresas}
+    logger.info("Universo: %d tickers de %s", len(empresas), Path(ruta).name)
+    return [t for t, _ in empresas], {t: a for t, a in candidatos.items() if a}

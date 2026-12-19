@@ -2,9 +2,10 @@
 Informe de cada ejecucion semanal (diseno_funcional.md 9.5-9.6):
 
   - adjunto HTML autocontenido: proyecto, periodo de la ejecucion (primera
-    y ultima descarga de empresa), objetivo, un buscador por ticker
-    (JavaScript embebido) y la tabla de DETALLE, una fila por ticker,
-    ordenada por diff_last_week descendente;
+    y ultima descarga de empresa), objetivo, los filtros (JavaScript
+    embebido: buscador por ticker, "Con 16 puntos o mas" y "Excluir
+    sectores") y la tabla de DETALLE, una fila por ticker, ordenada por
+    diff_last_week descendente;
   - cuerpo del email (HTML y texto plano): el resumen ejecutivo, en
     secciones "TITULO: texto" con vinetas.
 
@@ -25,6 +26,7 @@ import pandas as pd
 
 from modulos.analisis.logica import COLUMNA_CORRELACION, HORIZONTES, Correlaciones
 from modulos.espacio.logica import texto_tamano
+from modulos.universo.sectores import SECTORES_FINVIZ, nombre_sector
 
 BLANCO = (255, 255, 255)
 VERDE_CLARO, VERDE_OSCURO = (226, 244, 224), (27, 122, 53)
@@ -34,6 +36,7 @@ GRIS_CLARO = "#ececec"
 # (email.url_ficha; en la UE, la de Yahoo) y nombre de la fuente en los textos (email.fuente_ficha)
 URL_FICHA_FINVIZ = "https://finviz.com/stock?t={ticker}&p=w"
 FUENTE_FICHA_POR_DEFECTO = "Finviz"
+COLUMNA_SECTOR = "Sector"
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 
@@ -152,6 +155,7 @@ class Resumen:
     mercado: str = MERCADO_POR_DEFECTO   # email.mercado: va en el asunto (EEUU o UE)
     url_ficha: str = URL_FICHA_FINVIZ    # email.url_ficha: plantilla con {ticker}
     fuente_ficha: str = FUENTE_FICHA_POR_DEFECTO   # email.fuente_ficha: "Finviz" o "Yahoo"
+    sectores: dict = field(default_factory=dict)   # ticker -> codigo de SECTORES_FINVIZ
 
 
 @dataclass
@@ -162,6 +166,10 @@ class Enlace:
 
     def __str__(self) -> str:
         return self.texto
+
+
+class TextoIzquierda(str):
+    """Celda de texto: alineada a la izquierda en las tablas del cuerpo (los numeros van a la derecha)."""
 
 
 def enlace_ficha(ticker: str, plantilla: str = URL_FICHA_FINVIZ) -> Enlace:
@@ -196,7 +204,8 @@ def periodo(r: Resumen) -> str:
 def _celda_html(c) -> str:
     if isinstance(c, Enlace):
         return f'<td><a href="{escape(c.url)}">{escape(c.texto)}</a></td>'
-    return f"<td>{escape(str(c))}</td>"
+    clase = ' class="t"' if isinstance(c, TextoIzquierda) else ""
+    return f"<td{clase}>{escape(str(c))}</td>"
 
 
 def _tabla_html(cabeceras: list[str], filas: list[list]) -> str:
@@ -205,8 +214,9 @@ def _tabla_html(cabeceras: list[str], filas: list[list]) -> str:
     return f'<table class="resumen"><tr>{th}</tr>{cuerpo}</table>'
 
 
-def _filas_movimientos(df: pd.DataFrame, plantilla: str = URL_FICHA_FINVIZ) -> list[list]:
-    return [[enlace_ficha(r.ticker, plantilla), numero(r.puntos_antes), numero(r.puntos_ahora),
+def _filas_movimientos(df: pd.DataFrame, plantilla: str, sectores: dict) -> list[list]:
+    return [[enlace_ficha(r.ticker, plantilla), TextoIzquierda(nombre_sector(sectores.get(r.ticker))),
+             numero(r.puntos_antes), numero(r.puntos_ahora),
              ("+" if r.dif_puntos > 0 else "") + numero(r.dif_puntos), porcentaje(r.dif_pct)]
             for r in df.itertuples()]
 
@@ -243,7 +253,7 @@ def _conclusion(c: Correlaciones) -> str:
             f"{COLUMNA_CORRELACION} del adjunto.")
 
 
-def _vinetas_movimientos(mv: dict, n: int, umbral: str, plantilla: str = URL_FICHA_FINVIZ) -> list[Vineta]:
+def _vinetas_movimientos(mv: dict, n: int, umbral: str, plantilla: str, sectores: dict) -> list[Vineta]:
     """
     Top y bottom de la ultima ejecucion frente a la penultima, solo entre las
     empresas con puntos >= umbral en la ultima, cada uno con su tabla debajo.
@@ -251,14 +261,15 @@ def _vinetas_movimientos(mv: dict, n: int, umbral: str, plantilla: str = URL_FIC
     if len(mv["fechas"]) != 2:
         return [Vineta(f"Top {n}: Hace falta una segunda ejecución para comparar."),
                 Vineta(f"Bottom {n}: Hace falta una segunda ejecución para comparar.")]
-    cab = ["Ticker", "Puntos antes", "Puntos ahora", "Dif. puntos", "Dif. %"]
+    cab = ["Ticker", COLUMNA_SECTOR, "Puntos antes", "Puntos ahora", "Dif. puntos", "Dif.% última semana"]
     entre = f"de {fecha_corta(mv['fechas'][0])} a {fecha_corta(mv['fechas'][1])}"
     vinetas = []
     for nombre, clave, que, ninguna in (
             ("Top", "suben", f"más suben y que ahora tienen >={umbral} puntos", "Ninguna sube."),
             ("Bottom", "bajan", f"más bajan y que continúan con >={umbral} puntos", "Ninguna baja.")):
         df = mv[clave]
-        vinetas.append(Vineta(f"{nombre} {len(df)} que {que} ({entre}):", (cab, _filas_movimientos(df, plantilla)))
+        vinetas.append(Vineta(f"{nombre} {len(df)} que {que} ({entre}):",
+                              (cab, _filas_movimientos(df, plantilla, sectores)))
                        if len(df) else Vineta(f"{nombre} {n} que {que}: {ninguna}"))
     return vinetas
 
@@ -295,7 +306,7 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
                    f"{pu['n_total']} empresas disponibles)."),
             Vineta(f"Hay {pu['n_umbral']} empresas (de {pu['n_total']}) que tienen >= {umbral} puntos. "
                    f"--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya."),
-            *_vinetas_movimientos(r.movimientos, r.top_n, umbral, r.url_ficha),
+            *_vinetas_movimientos(r.movimientos, r.top_n, umbral, r.url_ficha, r.sectores),
         ]),
         Seccion('CORRELACIÓN "PUNTUACIÓN VS PRECIO"', vinetas=[Vineta(t) for t in correlacion]),
         Seccion("ESPACIO EN DISCO", vinetas=[
@@ -315,9 +326,10 @@ h3{font-size:15px;margin:18px 0 6px}p{margin:4px 0;font-size:13px}
 ul{margin:2px 0 10px;padding-left:22px;font-size:13px}li{margin:2px 0}
 table{border-collapse:collapse;font-size:12px}th,td{border:1px solid #d0d0d0;padding:3px 7px}
 th{background:#f3f3f3;text-align:left;position:sticky;top:0}td.n{text-align:right;white-space:nowrap}
-table.resumen{margin:4px 0 6px}table.resumen td{text-align:right}table.resumen td:first-child{text-align:left}
+table.resumen{margin:4px 0 6px}table.resumen td{text-align:right}table.resumen td:first-child,table.resumen td.t{text-align:left}
 .nota{color:#555;font-size:12px}
-.buscador{margin:8px 0;font-size:13px}.buscador input{font-size:13px;padding:3px 6px;width:12em}
+.filtro{margin:8px 0;font-size:13px}#buscar{font-size:13px;padding:3px 6px;width:12em}
+fieldset.filtro{border:1px solid #d0d0d0}fieldset.filtro label{display:inline-block;margin:3px 15px 3px 0;white-space:nowrap}
 .marco{overflow:auto;max-height:80vh;max-width:100%;border:1px solid #d0d0d0}
 #detalle th,#detalle td{white-space:nowrap;padding:2px 5px;font-size:12px}
 """
@@ -364,41 +376,69 @@ def nombre_adjunto(r: Resumen) -> str:
     return f"finviz_analysis_solvencia_{r.fecha}.html"
 
 
-# Buscador del adjunto: muestra las filas cuyo ticker empieza por lo escrito,
-# sin distinguir mayusculas. Con la caja vacia se ven todas las empresas.
-JS_BUSCADOR = """
+# Filtros del adjunto, que se suman: ticker que empieza por lo escrito (sin
+# distinguir mayusculas), casilla "Con N puntos o mas" y, como en la web, una
+# casilla por sector que oculta sus empresas (las de sector desconocido no se
+# ocultan nunca). El contador dice cuantas de las buscadas oculta cada filtro,
+# para que no parezca que faltan.
+JS_FILTROS = """
 (function(){
   var caja=document.getElementById('buscar'),cuenta=document.getElementById('cuenta');
+  var solventes=document.getElementById('solo_solventes'),sectores=document.getElementById('sectoresExcluidos');
   var filas=document.querySelectorAll('#detalle tbody tr');
   function filtra(){
-    var q=caja.value.trim().toUpperCase(),n=0;
+    var q=caja.value.trim().toUpperCase(),n=0,pocos=0,porSector=0,excluidos={};
+    var marcadas=sectores.querySelectorAll('input:checked');
+    for(var j=0;j<marcadas.length;j++)excluidos[marcadas[j].value]=true;
     for(var i=0;i<filas.length;i++){
-      var ver=filas[i].getAttribute('data-ticker').indexOf(q)===0;
-      filas[i].style.display=ver?'':'none';if(ver)n++;
+      var f=filas[i],ver=f.getAttribute('data-ticker').indexOf(q)===0;
+      if(ver&&solventes.checked&&f.getAttribute('data-solvente')!=='1'){ver=false;pocos++;}
+      else if(ver&&excluidos[f.getAttribute('data-sector')]===true){ver=false;porSector++;}
+      f.style.display=ver?'':'none';if(ver)n++;
     }
-    cuenta.textContent=n+' de '+filas.length+' empresas';
+    var ocultas=[];
+    if(pocos)ocultas.push(pocos+' por tener menos de '+solventes.value+' puntos');
+    if(porSector)ocultas.push(porSector+' por sector excluido');
+    cuenta.textContent=n+' de '+filas.length+' empresas'+(ocultas.length?' (ocultas: '+ocultas.join(' y ')+')':'');
   }
-  caja.addEventListener('input',filtra);filtra();
+  caja.addEventListener('input',filtra);solventes.addEventListener('change',filtra);
+  sectores.addEventListener('change',filtra);filtra();
 })();
 """
 
 
+def _filtros_html(umbral: str) -> str:
+    """Controles de los filtros. autocomplete=off: al recargar, el navegador vuelve a los valores de partida."""
+    casillas = "".join(f'<label><input type="checkbox" value="{codigo}" autocomplete="off"> {escape(nombre)}</label>'
+                       for codigo, nombre in SECTORES_FINVIZ.items())
+    return ('<div class="filtro"><label for="buscar">Buscar ticker: </label>'
+            '<input id="buscar" type="search" autocomplete="off" placeholder="p. ej. AAPL"></div>'
+            f'<div class="filtro"><label><input id="solo_solventes" type="checkbox" value="{umbral}" '
+            f'autocomplete="off" checked> Con {umbral} puntos o más</label></div>'
+            f'<fieldset id="sectoresExcluidos" class="filtro"><legend>Excluir sectores</legend>{casillas}</fieldset>'
+            '<p id="cuenta" class="nota"></p>')
+
+
 def adjunto_html(r: Resumen) -> str:
-    """Pagina autocontenida con la tabla de DETALLE y el buscador por ticker."""
-    cabeceras = ["ticker", "puntos_solvencia", "fecha", *HORIZONTES, COLUMNA_CORRELACION]
+    """Pagina autocontenida con la tabla de DETALLE y sus filtros."""
+    cabeceras = ["ticker", COLUMNA_SECTOR, "puntos_solvencia", "fecha", *HORIZONTES, COLUMNA_CORRELACION]
     filas = []
     for fila in r.detalle.itertuples(index=False):
         d = fila._asdict()
         enlace = (f'<a href="{escape(url_web_tickers(r.url_web, d["ticker"]))}">{escape(d["ticker"])}</a>'
                   if r.url_web else escape(d["ticker"]))
         estilo, texto = estilo_puntos(d["puntos_solvencia"], r.umbral, r.maximo)
-        celdas = [f"<td>{enlace}</td>", f'<td class="n" style="{estilo}">{escape(texto)}</td>',
+        sector = r.sectores.get(d["ticker"])
+        solvente = not _vacio(d["puntos_solvencia"]) and d["puntos_solvencia"] >= r.umbral
+        celdas = [f"<td>{enlace}</td>", f"<td>{escape(nombre_sector(sector))}</td>",
+                  f'<td class="n" style="{estilo}">{escape(texto)}</td>',
                   f"<td>{pd.Timestamp(d['fecha']):%Y-%m-%d}</td>"]
         for h in HORIZONTES:
             estilo, texto = estilo_diff(d[h], r.saturacion)
             celdas.append(f'<td class="n" style="{estilo}">{escape(texto)}</td>')
         celdas.append(f'<td class="n">{escape(numero(d.get(COLUMNA_CORRELACION)))}</td>')
-        filas.append(f'<tr data-ticker="{escape(str(d["ticker"]).upper())}">' + "".join(celdas) + "</tr>")
+        filas.append(f'<tr data-ticker="{escape(str(d["ticker"]).upper())}" data-sector="{sector or ""}" '
+                     f'data-solvente="{int(solvente)}">' + "".join(celdas) + "</tr>")
     th = "".join(f"<th>{escape(c)}</th>" for c in cabeceras)
     umbral = numero(r.umbral, 0)
     leyenda = [
@@ -416,13 +456,11 @@ def adjunto_html(r: Resumen) -> str:
             f"<p><b>OBJETIVO:</b> {escape(r.objetivo)}</p>"
             f"<h3>DETALLE ({len(r.detalle)} empresas)</h3>"
             + "".join(f'<p class="nota">{escape(t)}</p>' for t in leyenda) +
-            '<div class="buscador"><label for="buscar">Buscar ticker: </label>'
-            '<input id="buscar" type="search" autocomplete="off" placeholder="p. ej. AAPL"> '
-            '<span id="cuenta" class="nota"></span></div>'
+            _filtros_html(umbral) +
             # marco con scroll: cada empresa ocupa una sola linea aunque la ventana sea estrecha
             f'<div class="marco"><table id="detalle"><thead><tr>{th}</tr></thead>'
             f'<tbody>{"".join(filas)}</tbody></table></div>'
-            f"<script>{JS_BUSCADOR}</script></body></html>")
+            f"<script>{JS_FILTROS}</script></body></html>")
 
 
 def duraciones(lotes: list, inicio: str | None, fin: str | None) -> dict:

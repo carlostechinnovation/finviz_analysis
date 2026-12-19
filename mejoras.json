@@ -1,6 +1,6 @@
 {
   "proyecto": "finviz_analysis",
-  "actualizado": "2026-12-13",
+  "actualizado": "2026-12-19",
   "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
   "leyenda": {
     "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
@@ -9,6 +9,22 @@
     "linea_base": "EE. UU.: ciclo semanal de unas 2.580 empresas del Russell 3000, unas 6 h (27-nov-2026: 2.565 con puntos, 5 h 54 min, 0 bloqueos); de 2 a 4 peticiones al proxy por empresa (ficha de Finviz y SEC EDGAR)."
   },
   "mejoras": [
+    {
+      "id": "FA-INFORME-SECTOR",
+      "titulo": "Sector en el email y en el adjunto, y filtros por puntos y por sector en el adjunto",
+      "tipo": "capacidad",
+      "estado": "implementada",
+      "fecha_estado": "2026-12-19",
+      "descripcion": "Petición de Carlos del 2026-12-19 tras el email del ciclo del 18-dic-2026. (1) En las tablas Top y Bottom del email, la columna «Dif. %» pasa a llamarse «Dif.% última semana» y se añade «Sector». (2) En el HTML adjunto se añaden la columna «Sector», la casilla «Con 16 puntos o más» (marcada al abrir) y el filtro «Excluir sectores» de la web. Los filtros se suman al buscador por ticker y el contador dice cuántas empresas oculta cada uno (decisión de Carlos, frente a que el buscador ignorase los demás filtros). Vale para EE. UU. y la UE. Sector de EE. UU.: el GICS de la cartera del IWV traducido a los 11 de Finviz, como en bolsa. Descartado por Carlos: leer el sector exacto de la web con una marca data-sector y guardarlo en MariaDB, solo o con el IWV de respaldo; coincidiría siempre con la web, pero cambiaría la web y las dos tablas, y no serviría para los ciclos ya hechos.",
+      "fundamento": "Por debajo de 16 puntos la empresa no es candidata (diseno_funcional §7.6), y excluir sectores con apalancamiento estructural es práctica habitual (§7.9). GICS es una clasificación contrastada (§9.5, referencia [53]).",
+      "coste_implantacion": "Bajo: modulos/universo/sectores.py (compartido con sectores_ue.py), modulos/informe y tests.",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "0",
+        "almacenamiento": "0"
+      }
+    },
     {
       "id": "FA-EMAIL-SOLVENTES",
       "titulo": "Resumen del email centrado en las empresas solventes (>= 16 puntos) y tickers enlazados a su ficha de Finviz",

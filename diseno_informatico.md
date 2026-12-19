@@ -93,7 +93,8 @@ config/configuracion_ue.yml      la del modo UE: mismas claves, otros valores (�
 modulos/
 ├── configuracion/               configuracion.yml + secretos.yml
 ├── universo/                    cartera de iShares IWV -> tickers del Russell 3000; indices_ue.csv de
-│                                 bolsa -> tickers UE; sectores_ue.py genera docs/sectores_ue.csv (§14.3)
+│                                 bolsa -> tickers UE; sectores.py: sector de Finviz de cada empresa (§8);
+│                                 sectores_ue.py genera docs/sectores_ue.csv (§14.3)
 ├── lector/                      interfaz Lector, LectorPlaywright y Chromium dentro del entorno
 ├── ejecucion/                   decision diaria, lotes, tope del lanzamiento, repesca y estado JSON
 ├── registro/                    traza del ciclo en el log (CICLO ..., TICKER ...), §6.3
@@ -329,10 +330,11 @@ Schema `finvizanalysis` (`bd.database`; el `mariadb.database` del fichero de sec
 - **Adjunto** `finviz_analysis_solvencia_<fecha>.html` (`modulos/informe`, `adjunto_html`). Es un HTML autocontenido, con el CSS y el JavaScript embebidos (sin ficheros ni librerías externas), que lleva:
   - `PROYECTO:` (`email.titulo`), `EJECUCIÓN:` (periodo: inicio del primer lote y fin del último, `fecha_hora` → `27-nov-2026 23:00`) y `OBJETIVO:` (`email.objetivo`);
   - la leyenda de diseno_funcional §9.5;
-  - el **buscador**: un `<input id="buscar">` y un script (`JS_BUSCADOR`) que, en cada pulsación, oculta las filas cuyo atributo `data-ticker` no empieza por el texto escrito en mayúsculas, y actualiza el contador `N de M empresas`. Con la caja vacía se ven todas;
+  - los **filtros** de diseno_funcional §9.5 (`_filtros_html`): `<input id="buscar">`, la casilla `solo_solventes` ("Con 16 puntos o más", con `analisis.umbral_puntos`; marcada) y `<fieldset id="sectoresExcluidos">`, con una casilla por sector de `SECTORES_FINVIZ`, sin marcar. El script `JS_FILTROS` oculta, en cada cambio, las filas que no pasan los tres y actualiza el contador `#cuenta`. Cada fila lleva `data-ticker`, `data-solvente` (`1` si llega al umbral) y `data-sector` (código de Finviz, vacío si no se conoce: nunca se oculta). Los controles llevan `autocomplete="off"` para que, al recargar, vuelvan a los valores de partida. Sin JavaScript (p. ej. en la vista previa de algunos correos) se ven todas las filas;
   - la tabla de DETALLE (`<table id="detalle">`), con las columnas y colores de diseno_funcional §9.5, ordenada por `diff_last_week` descendente. Va dentro de `<div class="marco">` (`overflow:auto`, `max-height:80vh`), con `white-space:nowrap` en todas las celdas: cada empresa ocupa una línea y, si la ventana es estrecha, aparece la barra horizontal. La cabecera (`position:sticky`) queda fija al desplazarse dentro del marco.
 
   Pesa unos 2–3 MB con todo el universo.
+- **Sector** (`modulos/universo/sectores.py`). `leer_sectores(rutas.universo_csv)` devuelve `{ticker: código de Finviz}` al hacer el informe (también con `--solo-email`) y lo usan el adjunto y las tablas del cuerpo; en MariaDB no se guarda. Sale de la columna `Sector Yahoo` si el universo la trae (UE) y, si no, de `Sector` (GICS, cartera del IWV); `codigo_sector` traduce las dos. `SECTORES_FINVIZ` repite los códigos y nombres de `docs/logica.js`, y un test comprueba que son iguales. Las clases partidas entran con los dos símbolos (`BFB` y `BF-B`), porque la repesca guarda el segundo. Los sectores que no se reconocen se avisan en el log y salen como `(desconocido)`.
 - **Asunto** (`asunto`): `SOLVENCIA - <mercado> - Puntos <n_con_puntos> empresas (<dd-mmm-aaaa>)`, con la fecha del ciclo (`fecha_corta`, meses en español abreviados: `ene`…`dic`). El mercado sale de `email.mercado` (`EEUU`, también por defecto si falta la clave; `UE` en el modo UE), con `principal.mercado`. El aviso de fallo (`principal.avisar_error`) usa `asunto_error`: `SOLVENCIA - <mercado> - ERROR en el proceso de solvencia`. Hasta el 2026-12-02 los asuntos no llevaban el mercado, y el del aviso de fallo era `finviz_analysis - ERROR en el proceso de solvencia`.
 - **Cuerpo**: el resumen ejecutivo de diseno_funcional §9.6, en HTML (`cuerpo_html`) y en texto plano (`cuerpo_texto`). Los dos salen de la misma lista de secciones (`secciones_resumen`: `Seccion` con título, texto y `Vineta`s; una viñeta puede llevar una tabla debajo), así que no pueden contar cosas distintas. En texto plano, las filas de las tablas van sangradas y separadas por ` | `. Se guarda también en `email_<fecha>.html`.
   - Las estadísticas de puntos (`analisis.estadisticas_puntos`) y el top y bottom (`analisis.movimientos`) solo cuentan las empresas con `puntos >= analisis.umbral_puntos` en la última ejecución (diseno_funcional §9.6).
@@ -389,12 +391,12 @@ FINVIZ_TEST_MARIADB=1 python -m pytest     # incluye la integración con MariaDB
 
 Los tests de pytest cubren:
 
-- el universo;
+- el universo y la traducción de sectores (GICS y Yahoo) a los de Finviz;
 - la interpretación de las marcas;
 - la decisión diaria, los lotes, el tope del lanzamiento, la repesca, los bloqueos y la reanudación, con reloj y lector falsos;
 - la traza del log (`test_registro.py`) y el lanzamiento de principio a fin (`test_lanzamiento.py`): ciclo nuevo, nada que hacer, reanudación tras un corte y error;
 - los `diff_*`, la tolerancia, el top y el bottom, Spearman y Benjamini-Hochberg;
-- los formatos y colores del informe;
+- los formatos, colores y filtros del informe; los filtros se prueban también en el Chromium del entorno, abriendo un adjunto de prueba (el test se salta si no está instalado);
 - la configuración y el email;
 - la división en sentencias de `sql/crear_solvencia.sql`, sin MariaDB (`test_bd_sql.py`): un `;` dentro de un `COMMENT` no corta la sentencia;
 - el modo UE (`test_modo_ue.py`, §14.5);
@@ -538,7 +540,7 @@ La misma web y el mismo proceso semanal para las empresas de BOLSA UE (DAX, CAC 
 python -m modulos.universo.sectores_ue          :: --config config\configuracion_ue.yml --salida docs\sectores_ue.csv
 ```
 
-`CODIGOS_SECTOR` traduce el sector de Yahoo al código de Finviz (`Financial Services` → `financial`). Avisa de los tickers sin sector (hoy `ML.PA`) o con un sector que no reconoce. `tests/test_modo_ue.py` comprueba que los códigos son los de `SECTORES_FINVIZ` y que el CSV publicado coincide con el que se generaría del universo.
+`codigo_sector` (`modulos/universo/sectores.py`, el mismo del informe, §8) traduce el sector de Yahoo al código de Finviz (`Financial Services` → `financial`). Avisa de los tickers sin sector (hoy `ML.PA`) o con un sector que no reconoce. `tests/test_modo_ue.py` comprueba que los códigos y nombres son los de `SECTORES_FINVIZ` y que el CSV publicado coincide con el que se generaría del universo.
 
 ### 14.4. Instalación en el servidor
 

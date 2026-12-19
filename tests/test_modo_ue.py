@@ -12,7 +12,7 @@ from apoyo import config_prueba
 from modulos.configuracion.logica import RAIZ, cargar_configuracion
 from modulos.informe.logica import URL_FICHA_FINVIZ, enlace_ficha, url_web_tickers
 from modulos.lector.logica import timeout_lote_min, url_lote
-from modulos.universo import sectores_ue
+from modulos.universo import sectores, sectores_ue
 from modulos.universo.logica import leer_universo
 
 CONFIG_UE = RAIZ / "config" / "configuracion_ue.yml"
@@ -28,11 +28,11 @@ ENEL.MI,Enel SpA,IT0003128367,FTSEMIB,Utilities,Utilities,Italy,Borsa Italiana,X
 '''
 
 
-def _codigos_logica_js() -> set[str]:
-    """Codigos de SECTORES_FINVIZ en docs/logica.js (la web es la referencia)."""
+def _sectores_logica_js() -> list[tuple[str, str]]:
+    """(codigo, nombre) de SECTORES_FINVIZ en docs/logica.js (la web es la referencia)."""
     texto = (RAIZ / "docs" / "logica.js").read_text(encoding="utf-8")
     bloque = texto[texto.index("const SECTORES_FINVIZ"):texto.index("];", texto.index("const SECTORES_FINVIZ"))]
-    return set(re.findall(r'codigo: "(\w+)"', bloque))
+    return re.findall(r'codigo: "(\w+)",\s*nombre: "([^"]+)"', bloque)
 
 
 def test_configuracion_ue_separa_todo_de_eeuu():
@@ -79,15 +79,16 @@ def test_universo_ue_con_el_lector_de_siempre(tmp_path):
 
 
 def test_sectores_ue_codigos_de_la_web(tmp_path):
-    assert set(sectores_ue.CODIGOS_SECTOR.values()) == _codigos_logica_js()
-    assert sectores_ue.codigo_sector("Financial Services") == "financial"
-    assert sectores_ue.codigo_sector(" Consumer  Cyclical ") == "consumercyclical"
-    assert sectores_ue.codigo_sector("") is None
+    assert list(sectores.SECTORES_FINVIZ.items()) == _sectores_logica_js()
+    assert sectores.codigo_sector("Financial Services") == "financial"
+    assert sectores.codigo_sector(" Consumer  Cyclical ") == "consumercyclical"
+    assert sectores.codigo_sector("") is None
     ruta = tmp_path / "indices_ue.csv"
     ruta.write_text(UNIVERSO_UE, encoding="utf-8")
-    mapa, avisos = sectores_ue.sectores(ruta)
+    mapa, avisos = sectores.sectores(ruta)
     assert mapa == {"SAP.DE": "technology", "SAN.MC": "financial", "ENEL.MI": "utilities"}
-    assert len(avisos) == 1 and avisos[0].startswith("ML.PA")
+    assert len(avisos) == 1 and avisos[0].startswith("ML.PA")   # no se usa su GICS: la web tampoco lo tiene
+    assert sectores.leer_sectores(ruta) == mapa
     salida = tmp_path / "sectores_ue.csv"
     sectores_ue.escribir(mapa, salida)
     assert salida.read_text(encoding="utf-8") == (
@@ -101,7 +102,7 @@ def test_docs_sectores_ue_al_dia_con_el_universo(tmp_path):
     if not universo.exists():
         pytest.skip(f"{universo} no esta copiado (fuera de git)")
     salida = tmp_path / "sectores_ue.csv"
-    sectores_ue.escribir(sectores_ue.sectores(universo)[0], salida)
+    sectores_ue.escribir(sectores.sectores(universo)[0], salida)
     assert salida.read_text(encoding="utf-8") == (RAIZ / "docs" / "sectores_ue.csv").read_text(encoding="utf-8")
 
 
@@ -133,8 +134,10 @@ def test_informe_ue_nombra_su_fuente_y_enlaza_a_yahoo(tmp_path):
     lotes = [Lote(1, 0, "2026-12-19T12:00:00", "2026-12-19T12:20:00", 3, 2, True, False)]
     estado = Estado("2026-12-19", "2026-12-19T12:00:00", "2026-12-19T15:00:00", n_universo=3,
                     pedidos=["SAP.DE", "ITX.MC", "ML.PA"], lotes=lotes, terminada=True)
-    r = principal.construir_resumen(config, repo, estado, ["SAP.DE", "ITX.MC", "ML.PA"], {})
+    r = principal.construir_resumen(config, repo, estado, ["SAP.DE", "ITX.MC", "ML.PA"], {},
+                                    {"SAP.DE": "technology", "ITX.MC": "consumercyclical"})
     assert asunto(r).startswith("SOLVENCIA - UE - Puntos 2 empresas")
+    assert "    ITX.MC | Consumer Cyclical | 18,00 | 17,00" in cuerpo_texto(r)
     assert "no tienen ficha en Yahoo" in cuerpo_texto(r)
     assert "https://finance.yahoo.com/quote/SAP.DE/" in cuerpo_html(r)
     assert "finviz.com" not in cuerpo_html(r)

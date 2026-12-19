@@ -456,9 +456,10 @@ El adjunto empieza con tres líneas:
 - `EJECUCIÓN:` el periodo, de la primera a la última descarga de empresa, en formato `dd-mmm-aaaa hh:mm` (p. ej. `de 27-nov-2026 23:00 a 28-nov-2026 04:54`);
 - `OBJETIVO:` "Almacenar puntos de solvencia de todas las empresas de Russell 3000." (el del modo UE, en §10.6).
 
-Debajo van la leyenda, un buscador y la tabla de detalle, con una fila por empresa:
+Debajo van la leyenda, los filtros y la tabla de detalle, con una fila por empresa:
 
 - `ticker`, con un enlace a la web con esa empresa;
+- `Sector`, uno de los 11 de Finviz, o `(desconocido)`;
 - `puntos_solvencia` y `fecha` de su último dato;
 - los seis `diff_*`;
 - `corr_puntos_precio` (§9.7).
@@ -477,7 +478,20 @@ La leyenda, encima de la tabla, dice:
 - "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, 1, 3, 6, 9 y 12 meses. Colores rojo a verde."
 - "Correlación "puntos vs precio": rho de Spearman entre la variación SEMANAL de los puntos y la del precio la SEMANA SIGUIENTE. Requiere tener datos de al menos 8 semanas."
 
-**Buscador por ticker.** Una caja de texto encima de la tabla deja ver solo las empresas cuyo ticker **empieza por** lo escrito, sin distinguir mayúsculas (`AA` muestra AA, AAL, AAPL…). Al lado, un contador dice cuántas se ven ("N de 2565 empresas"). Con la caja vacía se ven todas, que es como se abre el fichero.
+**Filtros.** Hay tres, encima de la tabla, y se suman: una empresa se ve solo si pasa los tres.
+
+- **Buscar ticker.** Una caja de texto encima de la tabla deja ver solo las empresas cuyo ticker **empieza por** lo escrito, sin distinguir mayúsculas (`AA` muestra AA, AAL, AAPL…). Vacía, no filtra.
+- **Con 16 puntos o más.** Casilla **marcada al abrir el fichero**: por debajo del umbral la empresa no es candidata (§7.6), así que de partida solo se ven las solventes, las mismas en las que se centra el resumen (§9.6). Al desmarcarla se ven todas.
+- **Excluir sectores.** El mismo filtro que la web (§7.9): una casilla por sector, todas sin marcar, que oculta las empresas de los sectores marcados. Las de sector desconocido no se ocultan. Es el único filtro de la web que se puede trasladar: el screener se aplica al puntuar, y aquí los puntos ya vienen calculados con `solventes`.
+
+Debajo, un contador dice cuántas empresas se ven y, de las buscadas, cuántas oculta cada filtro: `0 de 2549 empresas (ocultas: 1 por tener menos de 16 puntos)`. Así, al buscar una empresa que no llega a 16 puntos se ve que está oculta, no que falta.
+
+**De dónde sale el sector.** No se guarda en la tabla de puntos: se lee del universo al hacer el informe, sin peticiones extra.
+
+- **EE. UU.:** el sector GICS de la cartera del IWV (§9.1), traducido a los nombres de Finviz con la misma tabla que bolsa: Materials → Basic Materials, Communication → Communication Services, Consumer Discretionary → Consumer Cyclical, Consumer Staples → Consumer Defensive, Financials → Financial, Health Care → Healthcare e Information Technology → Technology; Energy, Industrials, Real Estate y Utilities se llaman igual.
+- **UE:** el sector de Yahoo, el mismo que muestra la web (§10.4).
+
+En EE. UU. **puede no coincidir con el de la web**, que es el de la ficha de Finviz (§7.9): la traducción iguala los nombres, no el reparto de empresas. Se prefirió a leer el sector de la web en cada ciclo (decisión del propietario, 2026-12-19) porque no cambia la web ni las tablas y vale también para los informes de ciclos ya hechos. GICS es además una clasificación contrastada: agrupa mejor que SIC, NAICS y Fama-French las empresas con rentabilidades, múltiplos y ratios financieros parecidos [53]. Una empresa que ya no está en el universo sale como `(desconocido)`.
 
 **Tabla compacta.** Cada empresa ocupa una sola línea aunque la ventana sea estrecha: las celdas no parten el texto y la tabla va dentro de un marco con barra de desplazamiento horizontal y vertical. La cabecera queda fija al bajar.
 
@@ -500,7 +514,7 @@ La leyenda, encima de la tabla, dice:
   - remite al HTML adjunto para el detalle;
   - mínimo, media, máximo y desviación típica (muestral) de la última ejecución, **solo de las empresas con 16 puntos o más** (las solventes, §7.6), con cuántas son y de cuántas con puntos: `En la última ejecución (sólo empresas >= 16 puntos): Mínimo …, media …, máximo …, desviación típica … (439 empresas tienen >=16 puntos, de 2558 empresas disponibles).`;
   - cuántas empresas tienen 16 puntos o más, con la nota `--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya.`: por debajo del umbral la empresa no es candidata y su evolución no se sigue en el resumen (sí en el adjunto);
-  - **Top 10 que más suben y que ahora tienen >=16 puntos** y **Bottom 10 que más bajan y que continúan con >=16 puntos**, entre la última y la penúltima ejecución, cada uno con su tabla debajo (ticker, puntos antes, puntos ahora, diferencia y %). Solo entran las empresas con dato en las dos y con 16 puntos o más en la última: el top recoge las que siguen siendo solventes o lo acaban de ser, y el bottom las solventes que se debilitan sin haber caído todavía del umbral. Las 10 filas se eligen por la diferencia en puntos (§9.4); el top se muestra por la variación en % descendente y el bottom de la que más baja en puntos a la que menos. El ticker enlaza a la ficha de la empresa en Finviz (`https://finviz.com/stock?t=<ticker>&p=w`), o en Yahoo en el modo UE (§10.6). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar".
+  - **Top 10 que más suben y que ahora tienen >=16 puntos** y **Bottom 10 que más bajan y que continúan con >=16 puntos**, entre la última y la penúltima ejecución, cada uno con su tabla debajo (`Ticker`, `Sector` (el de §9.5), `Puntos antes`, `Puntos ahora`, `Dif. puntos` y `Dif.% última semana`). Esta última es el `diff_last_week` del adjunto mientras los ciclos sean semanales. Si entre las dos últimas ejecuciones pasaran más de 13 días, el resumen seguiría comparándolas (las fechas van en el título de la tabla) y `diff_last_week` quedaría vacío (§9.4). Solo entran las empresas con dato en las dos y con 16 puntos o más en la última: el top recoge las que siguen siendo solventes o lo acaban de ser, y el bottom las solventes que se debilitan sin haber caído todavía del umbral. Las 10 filas se eligen por la diferencia en puntos (§9.4); el top se muestra por la variación en % descendente y el bottom de la que más baja en puntos a la que menos. El ticker enlaza a la ficha de la empresa en Finviz (`https://finviz.com/stock?t=<ticker>&p=w`), o en Yahoo en el modo UE (§10.6). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar".
 - **`CORRELACIÓN "PUNTUACIÓN VS PRECIO":`** el estudio de §9.7.
 - **`ESPACIO EN DISCO:`**
   - la carpeta de datos del proceso (estados, informes y logs);
@@ -741,3 +755,5 @@ Es el mismo proceso de §9 con `--config config/configuracion_ue.yml`. Comparte 
 [51] Reglamento (UE) n.º 236/2012 del Parlamento Europeo y del Consejo, de 14 de marzo de 2012, sobre las ventas en corto, art. 6 (publicación de posiciones cortas netas desde el 0,5 % del capital).
 
 [52] J. W. Wilder, *New Concepts in Technical Trading Systems*, Trend Research, 1978.
+
+[53] S. Bhojraj, C. M. C. Lee y D. K. Oler, "What's My Line? A Comparison of Industry Classification Schemes for Capital Market Research", *Journal of Accounting Research*, 41(5), 745-774, 2003.

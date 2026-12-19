@@ -35,6 +35,7 @@ from modulos.informe import logica as informe
 from modulos.lector.logica import crear_lector, timeout_lote_min, url_lote
 from modulos.registro import logica as registro
 from modulos.universo.logica import leer_universo
+from modulos.universo.sectores import leer_sectores
 
 logger = logging.getLogger("finvizanalysis")
 TICKERS_COMPROBACION = ["AAPL", "MSFT"]   # lectura.tickers_comprobacion si falta
@@ -91,7 +92,8 @@ def comprobar(config) -> int:
     return 0 if ok else 1
 
 
-def construir_resumen(config, repo, estado, universo, alias) -> informe.Resumen:
+def construir_resumen(config, repo, estado, universo, alias, sectores) -> informe.Resumen:
+    """sectores: {ticker: codigo de sector de Finviz} (modulos/universo/sectores.py)."""
     p = config.get("analisis")
     df = repo.historico()
     detalle = analisis.detalle(df, int(p["tolerancia_dias"]))
@@ -119,7 +121,7 @@ def construir_resumen(config, repo, estado, universo, alias) -> informe.Resumen:
         tamano_dir=tamano_directorio(config.ruta("dir_base")), tamano_tabla=repo.tamano_bytes(),
         umbral=float(p["umbral_puntos"]), maximo=float(p["puntos_maximos"]),
         saturacion=float(p["saturacion_diff_pct"]), top_n=int(p["top_n"]), url_web=config.get("web.url", ""),
-        avisos=avisos, mercado=mercado(config),
+        avisos=avisos, mercado=mercado(config), sectores=sectores,
         url_ficha=str(config.get("email.url_ficha", informe.URL_FICHA_FINVIZ) or informe.URL_FICHA_FINVIZ),
         fuente_ficha=str(config.get("email.fuente_ficha", informe.FUENTE_FICHA_POR_DEFECTO)
                          or informe.FUENTE_FICHA_POR_DEFECTO))
@@ -164,7 +166,8 @@ def solo_email(config, a) -> int:
     estado = leer_estado(config.ruta("dir_ejecuciones"), f"{fecha:%Y-%m-%d}")
     if estado is None:
         raise RuntimeError(f"No hay estado de la ejecucion {fecha:%Y-%m-%d} en rutas.dir_ejecuciones")
-    resultado = publicar(config, construir_resumen(config, repo, estado, universo, alias), not a.sin_email)
+    sectores = leer_sectores(config.ruta("universo_csv"))
+    resultado = publicar(config, construir_resumen(config, repo, estado, universo, alias, sectores), not a.sin_email)
     estado.email_enviado = resultado == "enviado"
     guardar_estado(config.ruta("dir_ejecuciones"), estado)
     logger.info("Fin: %s", resultado)
@@ -201,7 +204,9 @@ def lanzamiento(config, a, ahora: dt.datetime, lector=None, repo=None) -> int:
         if not estado.terminada:
             logger.warning(registro.linea_parada(fecha, float(config.get("ciclo.duracion_max_horas", 22))))
             return 0
-        resultado = publicar(config, construir_resumen(config, repo, estado, universo, alias), not a.sin_email)
+        sectores = leer_sectores(config.ruta("universo_csv"))
+        resultado = publicar(config, construir_resumen(config, repo, estado, universo, alias, sectores),
+                             not a.sin_email)
         estado.email_enviado = resultado == "enviado"
         guardar_estado(config.ruta("dir_ejecuciones"), estado)
         if a.max_tickers:

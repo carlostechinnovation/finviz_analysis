@@ -1,4 +1,5 @@
 from modulos.universo.logica import alias_clase, leer_universo, normalizar_ticker
+from modulos.universo.sectores import codigo_sector, leer_sectores, nombre_sector
 
 CSV = '''iShares Russell 3000 ETF
 Fund Holdings as of,"Oct 15, 2026"
@@ -38,3 +39,20 @@ def test_universo_ausente(tmp_path):
     import pytest
     with pytest.raises(FileNotFoundError, match="iShares"):
         leer_universo(tmp_path / "no.csv")
+
+
+def test_sectores_gics_traducidos_a_finviz(tmp_path):
+    """Los 11 nombres de sector de la cartera del IWV -> los 11 de Finviz (misma traduccion que bolsa)."""
+    gics = {"Materials": "Basic Materials", "Communication": "Communication Services",
+            "Consumer Discretionary": "Consumer Cyclical", "Consumer Staples": "Consumer Defensive",
+            "Energy": "Energy", "Financials": "Financial", "Health Care": "Healthcare",
+            "Industrials": "Industrials", "Real Estate": "Real Estate",
+            "Information Technology": "Technology", "Utilities": "Utilities"}
+    assert {g: nombre_sector(codigo_sector(g)) for g in gics} == gics
+    assert codigo_sector("Cash and/or Derivatives") is None and nombre_sector(None) == "(desconocido)"
+    ruta = tmp_path / "russell3000_bruto.csv"
+    ruta.write_text(CSV.replace('"IT"', '"Information Technology"').replace('"Cons"', '"Consumer Staples"')
+                    .replace('"En"', '"Energy"'), encoding="utf-8")
+    # BFB se guarda como BF-B si entro por la repesca; BRK-B ("Fin") no se reconoce y se queda fuera
+    assert leer_sectores(ruta) == {"NVDA": "technology", "BFB": "consumerdefensive",
+                                   "BF-B": "consumerdefensive", "CVI": "energy"}

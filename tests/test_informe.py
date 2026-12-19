@@ -1,6 +1,7 @@
 import re
 
 import pandas as pd
+import pytest
 
 from apoyo import config_prueba
 from modulos.analisis import logica as analisis
@@ -8,6 +9,8 @@ from modulos.bd.logica import RepositorioMemoria
 from modulos.ejecucion.logica import Estado, Lote
 from modulos.informe.logica import (GRIS_CLARO, adjunto_html, asunto, cuerpo_html, cuerpo_texto, duracion,
                                     estilo_diff, estilo_puntos, fecha_corta, fecha_hora, numero, porcentaje)
+from modulos.lector.navegador import DENTRO_DEL_ENTORNO, VARIABLE
+from modulos.universo.sectores import SECTORES_FINVIZ
 
 
 def test_formatos():
@@ -52,7 +55,8 @@ def _resumen(tmp_path):
              Lote(2, 0, "2026-11-28T00:21:00", "2026-11-28T00:51:00", 2, 1, True, True)]
     estado = Estado("2026-11-28", "2026-11-28T00:01:00", "2026-11-29T23:59:00", n_universo=4,
                     pedidos=["AAA", "BBB", "CCC", "DDD"], lotes=lotes, terminada=True)
-    return principal.construir_resumen(config, repo, estado, ["AAA", "BBB", "CCC", "DDD"], {})
+    return principal.construir_resumen(config, repo, estado, ["AAA", "BBB", "CCC", "DDD"], {},
+                                       {"AAA": "technology", "BBB": "realestate"})   # CCC: sin sector
 
 
 def test_adjunto_html(tmp_path):
@@ -65,7 +69,7 @@ def test_adjunto_html(tmp_path):
     assert "Diferenciales (diff): variación en % del último dato" in html
     assert "Requiere tener datos de al menos 8 semanas." in html
     cab = re.findall(r"<th>(.*?)</th>", html)
-    assert cab == ["ticker", "puntos_solvencia", "fecha", "diff_last_week", "diff_last_month",
+    assert cab == ["ticker", "Sector", "puntos_solvencia", "fecha", "diff_last_week", "diff_last_month",
                    "diff_last_3_months", "diff_last_6_months", "diff_last_9_months", "diff_last_12_months",
                    "corr_puntos_precio"]
     orden = re.findall(r'\?tickers=([A-Z]+)"', html)
@@ -73,11 +77,53 @@ def test_adjunto_html(tmp_path):
     assert "+10,0 %" in html and "-33,3 %" in html and ">12,00<" in html and "(poco)" not in html
 
 
-def test_adjunto_buscador_y_scroll(tmp_path):
+def test_adjunto_filtros_y_scroll(tmp_path):
     html = adjunto_html(_resumen(tmp_path))
     assert '<input id="buscar"' in html and "<script>" in html and "indexOf(q)===0" in html
-    assert re.findall(r'<tr data-ticker="([A-Z]+)">', html) == ["AAA", "CCC", "BBB"]
+    assert re.findall(r'<tr data-ticker="([A-Z]+)" data-sector="(\w*)" data-solvente="([01])">', html) == [
+        ("AAA", "technology", "1"), ("CCC", "", "1"), ("BBB", "realestate", "0")]
+    assert "<td>Technology</td>" in html and "<td>Real Estate</td>" in html and "<td>(desconocido)</td>" in html
+    # "Con 16 puntos o mas" marcada de partida; los sectores, los 11 de la web y sin marcar
+    assert re.search(r'<input id="solo_solventes" type="checkbox" value="16" autocomplete="off" checked> '
+                     r"Con 16 puntos o más</label>", html)
+    casillas = html[html.index('<fieldset id="sectoresExcluidos"'):html.index("</fieldset>")]
+    assert "<legend>Excluir sectores</legend>" in casillas and "checked" not in casillas
+    assert re.findall(r'value="(\w+)"', casillas) == list(SECTORES_FINVIZ)
     assert '<div class="marco"><table id="detalle">' in html and "white-space:nowrap" in html
+
+
+def test_adjunto_filtros_en_el_navegador(tmp_path, monkeypatch):
+    """Los filtros se suman y el contador dice cuantas empresas oculta cada uno."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    monkeypatch.setenv(VARIABLE, DENTRO_DEL_ENTORNO)   # el Chromium del entorno conda, como en produccion
+    ruta = tmp_path / "adjunto.html"
+    ruta.write_text(adjunto_html(_resumen(tmp_path)), encoding="utf-8")
+    with playwright.sync_playwright() as pw:
+        try:
+            navegador = pw.chromium.launch(headless=True)
+        except playwright.Error:
+            pytest.skip("Chromium no esta instalado")
+        pagina = navegador.new_page()
+        pagina.goto(ruta.as_uri())
+
+        def estado():
+            visibles = pagina.eval_on_selector_all(
+                "#detalle tbody tr", "fs => fs.filter(f => f.offsetParent).map(f => f.dataset.ticker)")
+            return visibles, pagina.inner_text("#cuenta")
+
+        assert estado() == (["AAA", "CCC"], "2 de 3 empresas (ocultas: 1 por tener menos de 16 puntos)")
+        pagina.check('#sectoresExcluidos input[value="technology"]')   # CCC, sin sector, no se oculta
+        assert estado() == (["CCC"], "1 de 3 empresas (ocultas: 1 por tener menos de 16 puntos y "
+                                     "1 por sector excluido)")
+        pagina.uncheck("#solo_solventes")
+        assert estado() == (["CCC", "BBB"], "2 de 3 empresas (ocultas: 1 por sector excluido)")
+        pagina.uncheck('#sectoresExcluidos input[value="technology"]')
+        assert estado() == (["AAA", "CCC", "BBB"], "3 de 3 empresas")
+        pagina.fill("#buscar", "bb")
+        assert estado() == (["BBB"], "1 de 3 empresas")
+        pagina.check("#solo_solventes")
+        assert estado() == ([], "0 de 3 empresas (ocultas: 1 por tener menos de 16 puntos)")
+        navegador.close()
 
 
 def test_cuerpo_resumen(tmp_path):
@@ -96,10 +142,11 @@ def test_cuerpo_resumen(tmp_path):
     assert ("- Hay 2 empresas (de 3) que tienen >= 16 puntos. --> Sólo nos interesan éstas, que son solventes. "
             "El resto no las miro ya.\n") in texto
     assert "- Top 1 que más suben y que ahora tienen >=16 puntos (de 21-nov-2026 a 28-nov-2026):\n" in texto
-    assert "    AAA | 20,00 | 22,00 | +2,00 | +10,0 %" in texto
+    assert "    Ticker | Sector | Puntos antes | Puntos ahora | Dif. puntos | Dif.% última semana\n" in texto
+    assert "    AAA | Technology | 20,00 | 22,00 | +2,00 | +10,0 %" in texto
     # BBB baja mas (-6) pero se queda en 12: fuera del bottom
     assert "- Bottom 1 que más bajan y que continúan con >=16 puntos (de 21-nov-2026 a 28-nov-2026):\n" in texto
-    assert "    CCC | 20,00 | 17,00 | -3,00 | -15,0 %" in texto and "    BBB |" not in texto
+    assert "    CCC | (desconocido) | 20,00 | 17,00 | -3,00 | -15,0 %" in texto and "    BBB |" not in texto
     assert 'CORRELACIÓN "PUNTUACIÓN VS PRECIO":\n- Datos insuficientes' in texto
     assert "ESPACIO EN DISCO:\n- Carpeta de datos del proceso: " in texto
     assert "- Tabla en MariaDB (datos + índices, estimación de InnoDB): " in texto
@@ -110,6 +157,7 @@ def test_cuerpo_resumen(tmp_path):
     # el ticker de las tablas enlaza a su ficha en Finviz; el texto plano lo deja como texto
     assert '<td><a href="https://finviz.com/stock?t=AAA&amp;p=w">AAA</a></td>' in html
     assert '<td><a href="https://finviz.com/stock?t=CCC&amp;p=w">CCC</a></td>' in html
+    assert '<td class="t">Technology</td>' in html and "<th>Dif.% última semana</th>" in html
     assert isinstance(r.detalle, pd.DataFrame) and analisis.COLUMNA_CORRELACION in r.detalle
 
 
@@ -121,7 +169,7 @@ def test_resumen_primera_ejecucion(tmp_path):
     lotes = [Lote(1, 0, "2026-11-27T23:00:10", "2026-11-28T04:54:43", 1, 1, False, False)]
     estado = Estado("2026-11-27", "2026-11-27T23:00:00", "2026-11-28T21:00:00", n_universo=1,
                     pedidos=["AAA"], lotes=lotes, terminada=True)
-    texto = cuerpo_texto(principal.construir_resumen(config, repo, estado, ["AAA"], {}))
+    texto = cuerpo_texto(principal.construir_resumen(config, repo, estado, ["AAA"], {}, {}))
     assert "- Top 10: Hace falta una segunda ejecución para comparar.\n" in texto
     assert "- Bottom 10: Hace falta una segunda ejecución para comparar.\n" in texto
     assert "- Periodo: de 27-nov-2026 23:00 a 28-nov-2026 04:54\n" in texto
