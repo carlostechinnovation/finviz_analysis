@@ -464,7 +464,9 @@ Debajo van la leyenda, los filtros y la tabla de detalle, con una fila por empre
 - los seis `diff_*`;
 - `corr_puntos_precio` (§9.7).
 
-Se ordena por `diff_last_week` de mayor a menor, con las celdas vacías al final.
+Al abrirlo, se ordena por `diff_last_week` de mayor a menor, con las celdas vacías al final.
+
+**Cambiar el orden.** Al pinchar en un campo de la cabecera, la tabla se ordena por él; al pinchar otra vez, se invierte. La primera vez, los números y la fecha van de mayor a menor, y `ticker` y `Sector`, de la A a la Z. Una flecha en la cabecera indica la columna y el sentido. Las celdas sin dato (y el sector `(desconocido)`) van al final en los dos sentidos, y los empates se ordenan por ticker. Se compara el valor sin redondear, no el que se muestra. Los filtros se mantienen al ordenar.
 
 Colores, con escalas secuenciales y divergentes de un solo tono según ColorBrewer [26]:
 

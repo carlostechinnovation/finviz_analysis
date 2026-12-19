@@ -68,10 +68,11 @@ def test_adjunto_html(tmp_path):
     assert "Puntos: gris si &lt; 16; escala de verdes &gt;= 16. Máximo teórico: 26,31" in html
     assert "Diferenciales (diff): variación en % del último dato" in html
     assert "Requiere tener datos de al menos 8 semanas." in html
-    cab = re.findall(r"<th>(.*?)</th>", html)
+    cab = re.findall(r'<th data-tipo="\w+"[^>]*><button type="button">(.*?)</button></th>', html)
     assert cab == ["ticker", "Sector", "puntos_solvencia", "fecha", "diff_last_week", "diff_last_month",
                    "diff_last_3_months", "diff_last_6_months", "diff_last_9_months", "diff_last_12_months",
                    "corr_puntos_precio"]
+    assert re.findall(r'aria-sort="(\w+)"><button type="button">(\w+)<', html) == [("descending", "diff_last_week")]
     orden = re.findall(r'\?tickers=([A-Z]+)"', html)
     assert orden == ["AAA", "CCC", "BBB"]                 # +10 %, -15 %, -33,3 %
     assert "+10,0 %" in html and "-33,3 %" in html and ">12,00<" in html and "(poco)" not in html
@@ -82,7 +83,7 @@ def test_adjunto_filtros_y_scroll(tmp_path):
     assert '<input id="buscar"' in html and "<script>" in html and "indexOf(q)===0" in html
     assert re.findall(r'<tr data-ticker="([A-Z]+)" data-sector="(\w*)" data-solvente="([01])">', html) == [
         ("AAA", "technology", "1"), ("CCC", "", "1"), ("BBB", "realestate", "0")]
-    assert "<td>Technology</td>" in html and "<td>Real Estate</td>" in html and "<td>(desconocido)</td>" in html
+    assert "<td>Technology</td>" in html and "<td>Real Estate</td>" in html and '<td data-v="">(desconocido)</td>' in html
     # "Con 16 puntos o mas" marcada de partida; los sectores, los 11 de la web y sin marcar
     assert re.search(r'<input id="solo_solventes" type="checkbox" value="16" autocomplete="off" checked> '
                      r"Con 16 puntos o más</label>", html)
@@ -123,6 +124,56 @@ def test_adjunto_filtros_en_el_navegador(tmp_path, monkeypatch):
         assert estado() == (["BBB"], "1 de 3 empresas")
         pagina.check("#solo_solventes")
         assert estado() == ([], "0 de 3 empresas (ocultas: 1 por tener menos de 16 puntos)")
+        navegador.close()
+
+
+def test_adjunto_orden_en_el_navegador(tmp_path, monkeypatch):
+    """Pinchar en la cabecera ordena y, otra vez, invierte; sin dato al final y empates por ticker."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    monkeypatch.setenv(VARIABLE, DENTRO_DEL_ENTORNO)
+    r = _resumen(tmp_path)
+    nan = float("nan")
+    r.detalle = pd.DataFrame(
+        [("CCC", 9.0, "2026-11-28", 1234.5), ("AAA", 17.001, "2026-11-28", 10.0), ("DDD", -99.0, "2026-11-21", -5.0),
+         ("EEE", 17.004, "2026-11-28", -20.0), ("BBB", 100.0, "2026-11-28", nan)],
+        columns=["ticker", "puntos_solvencia", "fecha", "diff_last_week"])
+    for h in analisis.HORIZONTES:
+        if h != "diff_last_week":
+            r.detalle[h] = nan
+    r.sectores = {"AAA": "technology", "BBB": "energy", "DDD": "technology", "EEE": "utilities"}   # CCC: sin sector
+    ruta = tmp_path / "adjunto.html"
+    ruta.write_text(adjunto_html(r), encoding="utf-8")
+    with playwright.sync_playwright() as pw:
+        try:
+            navegador = pw.chromium.launch(headless=True)
+        except playwright.Error:
+            pytest.skip("Chromium no esta instalado")
+        pagina = navegador.new_page()
+        pagina.goto(ruta.as_uri())
+        pagina.uncheck("#solo_solventes")
+
+        def orden(columna=None):
+            if columna:
+                pagina.click(f'#detalle th button:text-is("{columna}")')
+            tickers = pagina.eval_on_selector_all(
+                "#detalle tbody tr", "fs => fs.filter(f => f.offsetParent).map(f => f.dataset.ticker[0]).join('')")
+            marcas = pagina.eval_on_selector_all(
+                "#detalle th[aria-sort]", "ts => ts.map(t => [t.textContent, t.getAttribute('aria-sort')])")
+            return tickers, *marcas
+
+        assert orden() == ("CADEB", ["diff_last_week", "descending"])          # el orden de partida
+        assert orden("diff_last_week") == ("EDACB", ["diff_last_week", "ascending"])
+        assert orden("diff_last_week") == ("CADEB", ["diff_last_week", "descending"])
+        assert orden("puntos_solvencia") == ("BEACD", ["puntos_solvencia", "descending"])   # 17,004 > 17,001
+        assert orden("puntos_solvencia") == ("DCAEB", ["puntos_solvencia", "ascending"])
+        assert orden("ticker") == ("ABCDE", ["ticker", "ascending"])
+        assert orden("ticker") == ("EDCBA", ["ticker", "descending"])
+        assert orden("Sector") == ("BADEC", ["Sector", "ascending"])           # desconocido al final
+        assert orden("Sector") == ("EADBC", ["Sector", "descending"])
+        assert orden("fecha") == ("ABCED", ["fecha", "descending"])
+        assert orden("corr_puntos_precio") == ("ABCDE", ["corr_puntos_precio", "descending"])   # todas vacias
+        pagina.check("#solo_solventes")                                        # los filtros respetan el orden
+        assert orden("puntos_solvencia") == ("BEA", ["puntos_solvencia", "descending"])
         navegador.close()
 
 

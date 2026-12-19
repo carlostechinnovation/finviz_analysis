@@ -5,7 +5,7 @@ Informe de cada ejecucion semanal (diseno_funcional.md 9.5-9.6):
     y ultima descarga de empresa), objetivo, los filtros (JavaScript
     embebido: buscador por ticker, "Con 16 puntos o mas" y "Excluir
     sectores") y la tabla de DETALLE, una fila por ticker, ordenada por
-    diff_last_week descendente;
+    diff_last_week descendente y reordenable pinchando en la cabecera;
   - cuerpo del email (HTML y texto plano): el resumen ejecutivo, en
     secciones "TITULO: texto" con vinetas.
 
@@ -332,6 +332,11 @@ table.resumen{margin:4px 0 6px}table.resumen td{text-align:right}table.resumen t
 fieldset.filtro{border:1px solid #d0d0d0}fieldset.filtro label{display:inline-block;margin:3px 15px 3px 0;white-space:nowrap}
 .marco{overflow:auto;max-height:80vh;max-width:100%;border:1px solid #d0d0d0}
 #detalle th,#detalle td{white-space:nowrap;padding:2px 5px;font-size:12px}
+#detalle th button{all:unset;cursor:pointer}#detalle th button:hover{text-decoration:underline}
+#detalle th button:focus-visible{outline:2px solid #1a1a1a}
+#detalle th button::after{content:"\\2195";margin-left:4px;color:#767676}
+#detalle th[aria-sort=ascending] button::after{content:"\\25B2";color:#1a1a1a}
+#detalle th[aria-sort=descending] button::after{content:"\\25BC";color:#1a1a1a}
 """
 
 
@@ -407,6 +412,56 @@ JS_FILTROS = """
 """
 
 
+# Orden de la tabla al pinchar en la cabecera. La primera vez, los numeros y la
+# fecha van de mayor a menor y los textos de la A a la Z; pinchar otra vez
+# invierte el orden. Las celdas sin dato van siempre al final y los empates, por
+# ticker (las dos reglas de analisis.detalle). Las celdas con data-v se ordenan
+# por ese valor (el numero sin redondear, vacio si no hay dato) y el resto por su texto.
+JS_ORDEN = """
+(function(){
+  var cabeceras=document.querySelectorAll('#detalle thead th'),cuerpo=document.querySelector('#detalle tbody');
+  function ordena(th){
+    var col=th.cellIndex,tipo=th.getAttribute('data-tipo'),actual=th.getAttribute('aria-sort');
+    var baja=actual?actual==='ascending':tipo!=='texto';
+    var lista=Array.prototype.map.call(cuerpo.rows,function(f){
+      var c=f.cells[col],v=c.getAttribute('data-v');
+      if(v===null)v=c.textContent;
+      return {fila:f,ticker:f.getAttribute('data-ticker'),valor:v===''?null:(tipo==='numero'?parseFloat(v):v)};
+    });
+    lista.sort(function(a,b){
+      if(a.valor!==b.valor){
+        if(a.valor===null)return 1;
+        if(b.valor===null)return -1;
+        return (a.valor<b.valor?-1:1)*(baja?-1:1);
+      }
+      return a.ticker<b.ticker?-1:(a.ticker>b.ticker?1:0);
+    });
+    var trozo=document.createDocumentFragment();
+    lista.forEach(function(x){trozo.appendChild(x.fila);});
+    cuerpo.appendChild(trozo);
+    for(var i=0;i<cabeceras.length;i++)cabeceras[i].removeAttribute('aria-sort');
+    th.setAttribute('aria-sort',baja?'descending':'ascending');
+  }
+  Array.prototype.forEach.call(cabeceras,function(th){
+    th.querySelector('button').addEventListener('click',function(){ordena(th);});
+  });
+})();
+"""
+COLUMNA_ORDEN_INICIAL = next(iter(HORIZONTES))   # diff_last_week: el orden en que llega analisis.detalle
+
+
+def _cabecera_ordenable(columna: str, tipo: str) -> str:
+    """Celda de cabecera con su boton de ordenar; tipo: "texto", "fecha" o "numero" (ver JS_ORDEN)."""
+    orden = ' aria-sort="descending"' if columna == COLUMNA_ORDEN_INICIAL else ""
+    return f'<th data-tipo="{tipo}"{orden}><button type="button">{escape(columna)}</button></th>'
+
+
+def _celda_numero(valor, texto: str, estilo: str = "") -> str:
+    """Celda numerica: muestra el texto redondeado y guarda en data-v el valor con el que se ordena."""
+    exacto = "" if _vacio(valor) else repr(round(float(valor), 6))
+    return f'<td class="n" data-v="{exacto}" style="{estilo}">{escape(texto)}</td>'
+
+
 def _filtros_html(umbral: str) -> str:
     """Controles de los filtros. autocomplete=off: al recargar, el navegador vuelve a los valores de partida."""
     casillas = "".join(f'<label><input type="checkbox" value="{codigo}" autocomplete="off"> {escape(nombre)}</label>'
@@ -420,8 +475,9 @@ def _filtros_html(umbral: str) -> str:
 
 
 def adjunto_html(r: Resumen) -> str:
-    """Pagina autocontenida con la tabla de DETALLE y sus filtros."""
-    cabeceras = ["ticker", COLUMNA_SECTOR, "puntos_solvencia", "fecha", *HORIZONTES, COLUMNA_CORRELACION]
+    """Pagina autocontenida con la tabla de DETALLE, sus filtros y su cabecera ordenable."""
+    columnas = {"ticker": "texto", COLUMNA_SECTOR: "texto", "puntos_solvencia": "numero", "fecha": "fecha",
+                **dict.fromkeys(HORIZONTES, "numero"), COLUMNA_CORRELACION: "numero"}
     filas = []
     for fila in r.detalle.itertuples(index=False):
         d = fila._asdict()
@@ -430,16 +486,18 @@ def adjunto_html(r: Resumen) -> str:
         estilo, texto = estilo_puntos(d["puntos_solvencia"], r.umbral, r.maximo)
         sector = r.sectores.get(d["ticker"])
         solvente = not _vacio(d["puntos_solvencia"]) and d["puntos_solvencia"] >= r.umbral
-        celdas = [f"<td>{enlace}</td>", f"<td>{escape(nombre_sector(sector))}</td>",
-                  f'<td class="n" style="{estilo}">{escape(texto)}</td>',
+        sin_sector = "" if sector in SECTORES_FINVIZ else ' data-v=""'   # al ordenar, como las celdas sin dato
+        celdas = [f"<td>{enlace}</td>", f"<td{sin_sector}>{escape(nombre_sector(sector))}</td>",
+                  _celda_numero(d["puntos_solvencia"], texto, estilo),
                   f"<td>{pd.Timestamp(d['fecha']):%Y-%m-%d}</td>"]
         for h in HORIZONTES:
             estilo, texto = estilo_diff(d[h], r.saturacion)
-            celdas.append(f'<td class="n" style="{estilo}">{escape(texto)}</td>')
-        celdas.append(f'<td class="n">{escape(numero(d.get(COLUMNA_CORRELACION)))}</td>')
+            celdas.append(_celda_numero(d[h], texto, estilo))
+        correlacion = d.get(COLUMNA_CORRELACION)
+        celdas.append(_celda_numero(correlacion, numero(correlacion)))
         filas.append(f'<tr data-ticker="{escape(str(d["ticker"]).upper())}" data-sector="{sector or ""}" '
                      f'data-solvente="{int(solvente)}">' + "".join(celdas) + "</tr>")
-    th = "".join(f"<th>{escape(c)}</th>" for c in cabeceras)
+    th = "".join(_cabecera_ordenable(c, tipo) for c, tipo in columnas.items())
     umbral = numero(r.umbral, 0)
     leyenda = [
         f"Puntos: gris si < {umbral}; escala de verdes >= {umbral}. Máximo teórico: {numero(r.maximo)}",
@@ -460,7 +518,7 @@ def adjunto_html(r: Resumen) -> str:
             # marco con scroll: cada empresa ocupa una sola linea aunque la ventana sea estrecha
             f'<div class="marco"><table id="detalle"><thead><tr>{th}</tr></thead>'
             f'<tbody>{"".join(filas)}</tbody></table></div>'
-            f"<script>{JS_FILTROS}</script></body></html>")
+            f"<script>{JS_FILTROS}{JS_ORDEN}</script></body></html>")
 
 
 def duraciones(lotes: list, inicio: str | None, fin: str | None) -> dict:

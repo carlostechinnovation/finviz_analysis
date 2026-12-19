@@ -10,6 +10,22 @@
   },
   "mejoras": [
     {
+      "id": "FA-INFORME-ORDEN",
+      "titulo": "Tabla del adjunto ordenable pinchando en la cabecera",
+      "tipo": "capacidad",
+      "estado": "implementada",
+      "fecha_estado": "2026-12-19",
+      "descripcion": "Petición de Carlos del 2026-12-19 tras el email del ciclo del 18-dic-2026. En el HTML adjunto, pinchar en un campo de la cabecera ordena la tabla por él y pinchar otra vez invierte el orden. Al abrir, diff_last_week descendente, como antes. La primera vez, los números y la fecha van de mayor a menor y los textos de la A a la Z; las celdas sin dato van siempre al final y los empates, por ticker. Es compatible con los filtros. Vale para EE. UU. y la UE.",
+      "fundamento": "Permite mirar el mismo detalle por puntos, por sector o por cualquier horizonte sin exportarlo a una hoja de cálculo (diseno_funcional §9.5).",
+      "coste_implantacion": "Bajo: JS_ORDEN y data-v en modulos/informe y tests.",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "0",
+        "almacenamiento": "+0,35 MB por adjunto (unos 2 MB en total)"
+      }
+    },
+    {
       "id": "FA-INFORME-SECTOR",
       "titulo": "Sector en el email y en el adjunto, y filtros por puntos y por sector en el adjunto",
       "tipo": "capacidad",
