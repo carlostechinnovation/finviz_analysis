@@ -34,7 +34,7 @@ from modulos.espacio.logica import tamano_directorio
 from modulos.informe import logica as informe
 from modulos.lector.logica import crear_lector, timeout_lote_min, url_lote
 from modulos.registro import logica as registro
-from modulos.universo.logica import leer_universo
+from modulos.universo.logica import leer_nombres, leer_universo
 from modulos.universo.sectores import leer_sectores
 
 logger = logging.getLogger("finvizanalysis")
@@ -92,14 +92,25 @@ def comprobar(config) -> int:
     return 0 if ok else 1
 
 
-def construir_resumen(config, repo, estado, universo, alias, sectores) -> informe.Resumen:
-    """sectores: {ticker: codigo de sector de Finviz} (modulos/universo/sectores.py)."""
+def sectores_y_nombres(config) -> tuple[dict, dict]:
+    """Sector y nombre de cada empresa para el informe, leidos del universo (diseno_funcional.md 9.5)."""
+    ruta = config.ruta("universo_csv")
+    return leer_sectores(ruta), leer_nombres(ruta)
+
+
+def construir_resumen(config, repo, estado, universo, alias, sectores, nombres=None) -> informe.Resumen:
+    """
+    sectores: {ticker: codigo de sector de Finviz} (modulos/universo/sectores.py);
+    nombres: {ticker: nombre de la empresa} (modulos/universo/logica.py).
+    """
     p = config.get("analisis")
     df = repo.historico()
     detalle = analisis.detalle(df, int(p["tolerancia_dias"]))
     corr = analisis.correlaciones(df, int(p["correlacion"]["min_pares"]), int(p["correlacion"]["max_hueco_dias"]),
                                   float(p["correlacion"]["alfa_fdr"]))
-    detalle = detalle.merge(corr.por_ticker[["ticker", "rho"]].rename(columns={"rho": analisis.COLUMNA_CORRELACION}),
+    columnas_corr = {"rho": analisis.COLUMNA_CORRELACION, "n": analisis.COLUMNA_CORRELACION_N,
+                     "significativa": analisis.COLUMNA_CORRELACION_SIGNIFICATIVA}
+    detalle = detalle.merge(corr.por_ticker[["ticker", *columnas_corr]].rename(columns=columnas_corr),
                             on="ticker", how="left")
     lotes = estado.lotes
     inicio = lotes[0].inicio if lotes else None
@@ -121,7 +132,7 @@ def construir_resumen(config, repo, estado, universo, alias, sectores) -> inform
         tamano_dir=tamano_directorio(config.ruta("dir_base")), tamano_tabla=repo.tamano_bytes(),
         umbral=float(p["umbral_puntos"]), maximo=float(p["puntos_maximos"]),
         saturacion=float(p["saturacion_diff_pct"]), top_n=int(p["top_n"]), url_web=config.get("web.url", ""),
-        avisos=avisos, mercado=mercado(config), sectores=sectores,
+        avisos=avisos, mercado=mercado(config), sectores=sectores, nombres=nombres or {},
         url_ficha=str(config.get("email.url_ficha", informe.URL_FICHA_FINVIZ) or informe.URL_FICHA_FINVIZ),
         fuente_ficha=str(config.get("email.fuente_ficha", informe.FUENTE_FICHA_POR_DEFECTO)
                          or informe.FUENTE_FICHA_POR_DEFECTO))
@@ -166,8 +177,9 @@ def solo_email(config, a) -> int:
     estado = leer_estado(config.ruta("dir_ejecuciones"), f"{fecha:%Y-%m-%d}")
     if estado is None:
         raise RuntimeError(f"No hay estado de la ejecucion {fecha:%Y-%m-%d} en rutas.dir_ejecuciones")
-    sectores = leer_sectores(config.ruta("universo_csv"))
-    resultado = publicar(config, construir_resumen(config, repo, estado, universo, alias, sectores), not a.sin_email)
+    sectores, nombres = sectores_y_nombres(config)
+    resultado = publicar(config, construir_resumen(config, repo, estado, universo, alias, sectores, nombres),
+                         not a.sin_email)
     estado.email_enviado = resultado == "enviado"
     guardar_estado(config.ruta("dir_ejecuciones"), estado)
     logger.info("Fin: %s", resultado)
@@ -204,8 +216,8 @@ def lanzamiento(config, a, ahora: dt.datetime, lector=None, repo=None) -> int:
         if not estado.terminada:
             logger.warning(registro.linea_parada(fecha, float(config.get("ciclo.duracion_max_horas", 22))))
             return 0
-        sectores = leer_sectores(config.ruta("universo_csv"))
-        resultado = publicar(config, construir_resumen(config, repo, estado, universo, alias, sectores),
+        sectores, nombres = sectores_y_nombres(config)
+        resultado = publicar(config, construir_resumen(config, repo, estado, universo, alias, sectores, nombres),
                              not a.sin_email)
         estado.email_enviado = resultado == "enviado"
         guardar_estado(config.ruta("dir_ejecuciones"), estado)

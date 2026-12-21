@@ -7,8 +7,9 @@ from apoyo import config_prueba
 from modulos.analisis import logica as analisis
 from modulos.bd.logica import RepositorioMemoria
 from modulos.ejecucion.logica import Estado, Lote
-from modulos.informe.logica import (GRIS_CLARO, adjunto_html, asunto, cuerpo_html, cuerpo_texto, duracion,
-                                    estilo_diff, estilo_puntos, fecha_corta, fecha_hora, numero, porcentaje)
+from modulos.informe.logica import (CABECERA_CORRELACION, GRIS_CLARO, _conclusion, adjunto_html, asunto, cuerpo_html,
+                                    cuerpo_texto, duracion, estilo_correlacion, estilo_diff, estilo_puntos,
+                                    fecha_corta, fecha_hora, nota_correlacion, numero, porcentaje)
 from modulos.lector.navegador import DENTRO_DEL_ENTORNO, VARIABLE
 from modulos.universo.sectores import SECTORES_FINVIZ
 
@@ -38,6 +39,20 @@ def test_colores():
     assert estilo_diff(float("nan"), 100) == ("", "")
 
 
+def test_colores_correlacion():
+    """rho en rojo-blanco-verde saturado en +-1, con * si es significativa tras BH; vacia sin dato."""
+    assert estilo_correlacion(0.0, False) == ("background:#ffffff;color:#1a1a1a", "0,00")
+    assert estilo_correlacion(1.0, True) == ("background:#1b7a35;color:#ffffff", "1,00 *")
+    assert estilo_correlacion(-1.0, False)[0].startswith("background:#b71c1c")
+    assert estilo_correlacion(-0.5, float("nan"))[1] == "-0,50"            # sin BH (merge vacio): sin marca
+    assert estilo_correlacion(float("nan"), None) == ("", "")
+    assert estilo_correlacion(0.3, False)[0] != estilo_correlacion(0.6, False)[0]
+    assert nota_correlacion(float("nan"), float("nan"), 8) == "n = 0 pares (hacen falta 8)"
+    assert nota_correlacion(5, False, 8) == "n = 5 pares (hacen falta 8)"
+    assert nota_correlacion(9, True, 8) == "n = 9 pares; significativa tras Benjamini-Hochberg"
+    assert nota_correlacion(8, False, 8) == "n = 8 pares; no significativa tras Benjamini-Hochberg"
+
+
 def _preparar(tmp_path):
     config = config_prueba(tmp_path)
     for nombre in ("dir_ejecuciones", "dir_informes", "dir_logs"):
@@ -56,7 +71,8 @@ def _resumen(tmp_path):
     estado = Estado("2026-11-28", "2026-11-28T00:01:00", "2026-11-29T23:59:00", n_universo=4,
                     pedidos=["AAA", "BBB", "CCC", "DDD"], lotes=lotes, terminada=True)
     return principal.construir_resumen(config, repo, estado, ["AAA", "BBB", "CCC", "DDD"], {},
-                                       {"AAA": "technology", "BBB": "realestate"})   # CCC: sin sector
+                                       {"AAA": "technology", "BBB": "realestate"},   # CCC: sin sector
+                                       {"AAA": "ALPHA HOLDINGS INC", "BBB": "beta & Co"})   # CCC: sin nombre
 
 
 def test_adjunto_html(tmp_path):
@@ -67,22 +83,48 @@ def test_adjunto_html(tmp_path):
     assert "<b>OBJETIVO:</b> Prueba</p>" in html
     assert "Puntos: gris si &lt; 16; escala de verdes &gt;= 16. Máximo teórico: 26,31" in html
     assert "Diferenciales (diff): variación en % del último dato" in html
-    assert "Requiere tener datos de al menos 8 semanas." in html
+    assert (f"{CABECERA_CORRELACION}: rho de Spearman, con todo el histórico de cada empresa, entre la variación "
+            "SEMANAL de los puntos y la del precio la SEMANA SIGUIENTE. Colores rojo (negativa), blanco (0) y verde "
+            "(positiva); * = significativa tras Benjamini-Hochberg. Requiere al menos 8 pares de semanas "
+            "consecutivas (10 ejecuciones seguidas); al pasar el ratón se ve cuántos tiene.") in html
     cab = re.findall(r'<th data-tipo="\w+"[^>]*><button type="button">(.*?)</button></th>', html)
-    assert cab == ["ticker", "Sector", "puntos_solvencia", "fecha", "diff_last_week", "diff_last_month",
+    assert cab == ["ticker", "Sector", "Nombre", "puntos_solvencia", "fecha", "diff_last_week", "diff_last_month",
                    "diff_last_3_months", "diff_last_6_months", "diff_last_9_months", "diff_last_12_months",
-                   "corr_puntos_precio"]
+                   "Correlación Δpuntos semana VS incremento_precio semana siguiente"]
     assert re.findall(r'aria-sort="(\w+)"><button type="button">(\w+)<', html) == [("descending", "diff_last_week")]
     orden = re.findall(r'\?tickers=([A-Z]+)"', html)
     assert orden == ["AAA", "CCC", "BBB"]                 # +10 %, -15 %, -33,3 %
     assert "+10,0 %" in html and "-33,3 %" in html and ">12,00<" in html and "(poco)" not in html
+    assert html.count('<th data-tipo="numero" class="larga">') == 1   # la cabecera de la correlacion se parte
+    # nombre tal cual, con el completo en el texto emergente; vacio si el universo no lo trae
+    assert '<td class="nombre" title="ALPHA HOLDINGS INC">ALPHA HOLDINGS INC</td>' in html
+    assert '<td class="nombre" title="beta &amp; Co">beta &amp; Co</td>' in html
+    assert '<td class="nombre" title=""></td>' in html and "text-overflow:ellipsis" in html
+    # con 2 ejecuciones no hay correlacion: celda vacia y cuantos pares tiene
+    assert html.count('<td class="n" data-v="" style="" title="n = 0 pares (hacen falta 8)"></td>') == 3
+
+
+def test_adjunto_correlacion_coloreada(tmp_path):
+    """Celda de correlacion: color segun rho, * si es significativa y n de pares en el texto emergente."""
+    r = _resumen(tmp_path)
+    r.detalle["corr_puntos_precio"] = [0.8, float("nan"), -0.5]          # AAA, CCC, BBB (orden del detalle)
+    r.detalle["corr_n"] = [9, 3, 8]
+    r.detalle["corr_significativa"] = [True, float("nan"), False]
+    html = adjunto_html(r)
+    assert re.search(r'<td class="n" data-v="0\.8" style="background:#[0-9a-f]{6};color:#ffffff" '
+                     r'title="n = 9 pares; significativa tras Benjamini-Hochberg">0,80 \*</td>', html)
+    assert re.search(r'<td class="n" data-v="-0\.5" style="background:#[0-9a-f]{6};color:#\w+" '
+                     r'title="n = 8 pares; no significativa tras Benjamini-Hochberg">-0,50</td>', html)
+    assert '<td class="n" data-v="" style="" title="n = 3 pares (hacen falta 8)"></td>' in html
 
 
 def test_adjunto_filtros_y_scroll(tmp_path):
     html = adjunto_html(_resumen(tmp_path))
     assert '<input id="buscar"' in html and "<script>" in html and "indexOf(q)===0" in html
-    assert re.findall(r'<tr data-ticker="([A-Z]+)" data-sector="(\w*)" data-solvente="([01])">', html) == [
-        ("AAA", "technology", "1"), ("CCC", "", "1"), ("BBB", "realestate", "0")]
+    assert "Buscar ticker o nombre: " in html
+    assert re.findall(r'<tr data-ticker="([A-Z]+)" data-nombre="([^"]*)" data-sector="(\w*)" data-solvente="([01])">',
+                      html) == [("AAA", "ALPHA HOLDINGS INC", "technology", "1"), ("CCC", "", "", "1"),
+                                ("BBB", "BETA &amp; CO", "realestate", "0")]
     assert "<td>Technology</td>" in html and "<td>Real Estate</td>" in html and '<td data-v="">(desconocido)</td>' in html
     # "Con 16 puntos o mas" marcada de partida; los sectores, los 11 de la web y sin marcar
     assert re.search(r'<input id="solo_solventes" type="checkbox" value="16" autocomplete="off" checked> '
@@ -122,6 +164,11 @@ def test_adjunto_filtros_en_el_navegador(tmp_path, monkeypatch):
         assert estado() == (["AAA", "CCC", "BBB"], "3 de 3 empresas")
         pagina.fill("#buscar", "bb")
         assert estado() == (["BBB"], "1 de 3 empresas")
+        pagina.fill("#buscar", "eta &")                    # el nombre: contiene, sin distinguir mayusculas
+        assert estado() == (["BBB"], "1 de 3 empresas")
+        pagina.fill("#buscar", "a")                        # ticker AAA y nombre "beta & Co"; CCC no
+        assert estado() == (["AAA", "BBB"], "2 de 3 empresas")
+        pagina.fill("#buscar", "bb")
         pagina.check("#solo_solventes")
         assert estado() == ([], "0 de 3 empresas (ocultas: 1 por tener menos de 16 puntos)")
         navegador.close()
@@ -141,6 +188,7 @@ def test_adjunto_orden_en_el_navegador(tmp_path, monkeypatch):
         if h != "diff_last_week":
             r.detalle[h] = nan
     r.sectores = {"AAA": "technology", "BBB": "energy", "DDD": "technology", "EEE": "utilities"}   # CCC: sin sector
+    r.nombres = {"AAA": "zeta", "BBB": "Alfa", "CCC": "beta", "EEE": "Beta"}                 # DDD: sin nombre
     ruta = tmp_path / "adjunto.html"
     ruta.write_text(adjunto_html(r), encoding="utf-8")
     with playwright.sync_playwright() as pw:
@@ -171,7 +219,9 @@ def test_adjunto_orden_en_el_navegador(tmp_path, monkeypatch):
         assert orden("Sector") == ("BADEC", ["Sector", "ascending"])           # desconocido al final
         assert orden("Sector") == ("EADBC", ["Sector", "descending"])
         assert orden("fecha") == ("ABCED", ["fecha", "descending"])
-        assert orden("corr_puntos_precio") == ("ABCDE", ["corr_puntos_precio", "descending"])   # todas vacias
+        assert orden("Nombre") == ("BCEAD", ["Nombre", "ascending"])           # sin mayusculas; empate por ticker
+        assert orden("Nombre") == ("ACEBD", ["Nombre", "descending"])          # sin nombre al final
+        assert orden(CABECERA_CORRELACION) == ("ABCDE", [CABECERA_CORRELACION, "descending"])   # todas vacias
         pagina.check("#solo_solventes")                                        # los filtros respetan el orden
         assert orden("puntos_solvencia") == ("BEA", ["puntos_solvencia", "descending"])
         navegador.close()
@@ -194,11 +244,11 @@ def test_cuerpo_resumen(tmp_path):
     assert ("- Hay 2 empresas (de 3) que tienen >= 16 puntos. --> Sólo nos interesan éstas, que son solventes. "
             "El resto no las miro ya.\n") in texto
     assert "- Top 1 que más suben y que ahora tienen >=16 puntos (de 21-nov-2026 a 28-nov-2026):\n" in texto
-    assert "    Ticker | Sector | Puntos antes | Puntos ahora | Dif. puntos | Dif.% última semana\n" in texto
-    assert "    AAA | Technology | 20,00 | 22,00 | +2,00 | +10,0 %" in texto
+    assert "    Ticker | Sector | Nombre | Puntos antes | Puntos ahora | Dif. puntos | Dif.% última semana\n" in texto
+    assert "    AAA | Technology | ALPHA HOLDINGS INC | 20,00 | 22,00 | +2,00 | +10,0 %" in texto
     # BBB baja mas (-6) pero se queda en 12: fuera del bottom
     assert "- Bottom 1 que más bajan y que continúan con >=16 puntos (de 21-nov-2026 a 28-nov-2026):\n" in texto
-    assert "    CCC | (desconocido) | 20,00 | 17,00 | -3,00 | -15,0 %" in texto and "    BBB |" not in texto
+    assert "    CCC | (desconocido) |  | 20,00 | 17,00 | -3,00 | -15,0 %" in texto and "    BBB |" not in texto
     assert 'CORRELACIÓN "PUNTUACIÓN VS PRECIO":\n- Datos insuficientes' in texto
     assert "ESPACIO EN DISCO:\n- Carpeta de datos del proceso: " in texto
     assert "- Tabla en MariaDB (datos + índices, estimación de InnoDB): " in texto
@@ -212,6 +262,7 @@ def test_cuerpo_resumen(tmp_path):
     assert '<td><a href="https://finviz.com/stock?t=AAA&amp;p=w">AAA</a></td>' in html
     assert '<td><a href="https://finviz.com/stock?t=CCC&amp;p=w">CCC</a></td>' in html
     assert '<td class="t">Technology</td>' in html and "<th>Dif.% última semana</th>" in html
+    assert '<td class="t">ALPHA HOLDINGS INC</td>' in html and "<th>Nombre</th>" in html
     assert isinstance(r.detalle, pd.DataFrame) and analisis.COLUMNA_CORRELACION in r.detalle
 
 
@@ -241,3 +292,11 @@ def test_asuntos_llevan_el_mercado(tmp_path):
     r = _resumen(tmp_path)
     r.mercado = "UE"
     assert asunto(r) == "SOLVENCIA - UE - Puntos 3 empresas (28-nov-2026)"
+
+
+def test_conclusion_nombra_la_columna_del_adjunto(tmp_path):
+    """Si hay significativas, el email remite a la columna con su nombre visible y su marca."""
+    c = _resumen(tmp_path).correlaciones
+    c.predictiva = {"n_empresas": 5, "n_signif_pos": 1, "n_signif_neg": 0, "conjunta_rho": 0.2, "conjunta_p": 0.01}
+    assert _conclusion(c) == ("La relación conjunta es positiva; revisa las empresas significativas (marcadas "
+                              f"con *) en la columna \"{CABECERA_CORRELACION}\" del adjunto.")

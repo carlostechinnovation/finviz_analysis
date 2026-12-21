@@ -1,6 +1,6 @@
 {
   "proyecto": "finviz_analysis",
-  "actualizado": "2026-12-20",
+  "actualizado": "2026-12-21",
   "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
   "leyenda": {
     "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
@@ -9,6 +9,26 @@
     "linea_base": "EE. UU.: ciclo semanal de unas 2.580 empresas del Russell 3000, unas 6 h (27-nov-2026: 2.565 con puntos, 5 h 54 min, 0 bloqueos); de 2 a 4 peticiones al proxy por empresa (ficha de Finviz y SEC EDGAR)."
   },
   "mejoras": [
+    {
+      "id": "FA-INFORME-NOMBRE-CORRELACION",
+      "titulo": "Nombre de la empresa, buscador por nombre y correlación con título explícito y en colores",
+      "tipo": "capacidad",
+      "estado": "implementado pendiente de probar",
+      "fecha_estado": "2026-12-21",
+      "pendiente": [
+        "git pull en el servidor y revisar la columna Nombre y el buscador por nombre en el adjunto del siguiente ciclo, y el Nombre en las tablas Top y Bottom del email.",
+        "Ver los colores y el * de la correlación cuando haya 10 ciclos seguidos (hacia el 29-ene-2027 en EE. UU.); hasta entonces la columna sale vacía."
+      ],
+      "descripcion": "Petición de Carlos del 2026-12-21 tras el email del ciclo del 18-dic-2026. (1) Columna «Nombre» (columna Name del universo, tal cual, recortada con … a 220 px y completa al pasar el ratón) entre «Sector» y «puntos_solvencia» en el adjunto, y también en las tablas Top y Bottom del email. (2) El buscador encuentra el ticker que empieza por lo escrito o el nombre que lo contiene. (3) corr_puntos_precio pasa a titularse «Correlación Δpuntos semana VS incremento_precio semana siguiente»: Carlos propuso «Correlación Diff_puntos VS incremento_precio (last_week)», pero la columna no compara diff_last_week con el precio de esa semana, sino toda la serie semanal de Δpuntos con la rentabilidad de la semana siguiente; Carlos eligió un título fiel y mantener el cálculo. (4) Escala rojo-blanco-verde saturada en ±1, * si es significativa tras Benjamini-Hochberg y nº de pares en el texto emergente. Vale para EE. UU. y la UE. La ordenación por cabecera, pedida otra vez, ya estaba en d25e7d3 (FA-INFORME-ORDEN).",
+      "fundamento": "Con el nombre no hace falta recordar el ticker para encontrar una empresa. Una cabecera que diga lo que mide evita leer la correlación como si fuera de la misma semana. El * evita tomar por señal un color intenso que con 8 pares puede ser azar (diseno_funcional §9.5 y §9.7, referencias [27], [33] y [35]).",
+      "coste_implantacion": "Bajo: modulos/universo (leer_nombres, con_alias_clase), modulos/informe, principal.py y tests.",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "0",
+        "almacenamiento": "+0,3 MB por adjunto (el nombre va tres veces por fila: celda, title y data-nombre)"
+      }
+    },
     {
       "id": "FA-INFORME-ORDEN",
       "titulo": "Tabla del adjunto ordenable pinchando en la cabecera",

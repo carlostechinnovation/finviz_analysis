@@ -29,6 +29,8 @@ HORIZONTES = {
     "diff_last_12_months": pd.DateOffset(months=12),
 }
 COLUMNA_CORRELACION = "corr_puntos_precio"
+# Con ella, en el detalle del informe: pares de semanas con dato y si es significativa tras BH
+COLUMNA_CORRELACION_N, COLUMNA_CORRELACION_SIGNIFICATIVA = "corr_n", "corr_significativa"
 
 
 def variacion_pct(actual, referencia):

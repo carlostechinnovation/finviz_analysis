@@ -1,4 +1,4 @@
-from modulos.universo.logica import alias_clase, leer_universo, normalizar_ticker
+from modulos.universo.logica import alias_clase, leer_nombres, leer_universo, normalizar_ticker
 from modulos.universo.sectores import codigo_sector, leer_sectores, nombre_sector
 
 CSV = '''iShares Russell 3000 ETF
@@ -56,3 +56,12 @@ def test_sectores_gics_traducidos_a_finviz(tmp_path):
     # BFB se guarda como BF-B si entro por la repesca; BRK-B ("Fin") no se reconoce y se queda fuera
     assert leer_sectores(ruta) == {"NVDA": "technology", "BFB": "consumerdefensive",
                                    "BF-B": "consumerdefensive", "CVI": "energy"}
+
+
+def test_nombres_del_universo(tmp_path):
+    """Columna Name tal cual, solo de las acciones que quedan, y tambien con el simbolo de la repesca (BF-B)."""
+    ruta = tmp_path / "russell3000_bruto.csv"
+    ruta.write_text(CSV.replace('"CVR ENERGY INC"', '"  CVR   ENERGY INC "'), encoding="utf-8")
+    assert leer_nombres(ruta) == {"NVDA": "NVIDIA", "BRK-B": "BERKSHIRE HATHAWAY INC CLASS B",
+                                  "BFB": "BROWN FORMAN CORP CLASS B", "BF-B": "BROWN FORMAN CORP CLASS B",
+                                  "CVI": "CVR ENERGY INC"}

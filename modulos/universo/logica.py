@@ -89,3 +89,27 @@ def leer_universo(ruta: Path) -> tuple[list[str], dict]:
     candidatos = {t: alias_clase(t, f.get("Name")) for t, f in empresas}
     logger.info("Universo: %d tickers de %s", len(empresas), Path(ruta).name)
     return [t for t, _ in empresas], {t: a for t, a in candidatos.items() if a}
+
+
+def con_alias_clase(mapa: dict, empresas: list[tuple[str, dict]]) -> dict:
+    """
+    Anade a {ticker: valor} el simbolo con guion de las clases partidas (BFB ->
+    BF-B), con el mismo valor: es el ticker con el que se guardan en la tabla si
+    entraron por la repesca. Lo usan el sector y el nombre del informe.
+    """
+    for ticker, fila in empresas:
+        alias = alias_clase(ticker, fila.get("Name"))
+        if alias and ticker in mapa:
+            mapa.setdefault(alias, mapa[ticker])
+    return mapa
+
+
+def leer_nombres(ruta: Path) -> dict:
+    """
+    {ticker: nombre de la empresa} (columna "Name" del universo) para el
+    informe (diseno_funcional.md 9.5): tal cual viene, en EE. UU. en
+    mayusculas y abreviado por iShares ("APPLE INC"). Sin nombre, no entra.
+    """
+    empresas = empresas_universo(ruta)
+    nombres = {t: re.sub(r"\s+", " ", str(f.get("Name") or "")).strip() for t, f in empresas}
+    return con_alias_clase({t: n for t, n in nombres.items() if n}, empresas)

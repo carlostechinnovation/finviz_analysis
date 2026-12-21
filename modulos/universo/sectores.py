@@ -11,7 +11,7 @@ import logging
 import re
 from pathlib import Path
 
-from modulos.universo.logica import alias_clase, empresas_universo
+from modulos.universo.logica import con_alias_clase, empresas_universo
 
 logger = logging.getLogger(__name__)
 
@@ -84,8 +84,4 @@ def leer_sectores(ruta_universo: Path) -> dict:
     mapa, avisos = sectores(ruta_universo)
     for aviso in avisos:
         logger.warning(aviso)
-    for ticker, fila in empresas_universo(ruta_universo):
-        alias = alias_clase(ticker, fila.get("Name"))
-        if alias and ticker in mapa:
-            mapa.setdefault(alias, mapa[ticker])
-    return mapa
+    return con_alias_clase(mapa, empresas_universo(ruta_universo))

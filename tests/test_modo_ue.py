@@ -135,9 +135,10 @@ def test_informe_ue_nombra_su_fuente_y_enlaza_a_yahoo(tmp_path):
     estado = Estado("2026-12-19", "2026-12-19T12:00:00", "2026-12-19T15:00:00", n_universo=3,
                     pedidos=["SAP.DE", "ITX.MC", "ML.PA"], lotes=lotes, terminada=True)
     r = principal.construir_resumen(config, repo, estado, ["SAP.DE", "ITX.MC", "ML.PA"], {},
-                                    {"SAP.DE": "technology", "ITX.MC": "consumercyclical"})
+                                    {"SAP.DE": "technology", "ITX.MC": "consumercyclical"},
+                                    {"SAP.DE": "SAP SE", "ITX.MC": "Industria de Diseño Textil, S.A."})
     assert asunto(r).startswith("SOLVENCIA - UE - Puntos 2 empresas")
-    assert "    ITX.MC | Consumer Cyclical | 18,00 | 17,00" in cuerpo_texto(r)
+    assert "    ITX.MC | Consumer Cyclical | Industria de Diseño Textil, S.A. | 18,00 | 17,00" in cuerpo_texto(r)
     assert "no tienen ficha en Yahoo" in cuerpo_texto(r)
     assert "https://finance.yahoo.com/quote/SAP.DE/" in cuerpo_html(r)
     assert "finviz.com" not in cuerpo_html(r)

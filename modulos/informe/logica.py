@@ -24,7 +24,8 @@ from urllib.parse import quote
 
 import pandas as pd
 
-from modulos.analisis.logica import COLUMNA_CORRELACION, HORIZONTES, Correlaciones
+from modulos.analisis.logica import (COLUMNA_CORRELACION, COLUMNA_CORRELACION_N, COLUMNA_CORRELACION_SIGNIFICATIVA,
+                                     HORIZONTES, Correlaciones)
 from modulos.espacio.logica import texto_tamano
 from modulos.universo.sectores import SECTORES_FINVIZ, nombre_sector
 
@@ -37,6 +38,10 @@ GRIS_CLARO = "#ececec"
 URL_FICHA_FINVIZ = "https://finviz.com/stock?t={ticker}&p=w"
 FUENTE_FICHA_POR_DEFECTO = "Finviz"
 COLUMNA_SECTOR = "Sector"
+COLUMNA_NOMBRE = "Nombre"
+# Cabecera de COLUMNA_CORRELACION en el adjunto: dice lo que mide (diseno_funcional.md 9.7)
+CABECERA_CORRELACION = "Correlación Δpuntos semana VS incremento_precio semana siguiente"
+MARCA_SIGNIFICATIVA = "*"   # correlacion significativa tras Benjamini-Hochberg
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 
@@ -116,13 +121,36 @@ def estilo_puntos(puntos, umbral: float, maximo: float) -> tuple[str, str]:
     return f"background:{_hex(fondo)};color:{_texto_sobre(fondo)}", numero(puntos)
 
 
+def _estilo_divergente(valor: float, saturacion: float) -> str:
+    """Escala divergente: blanco en 0, verde si > 0 y rojo si < 0, a tope en |valor| >= saturacion."""
+    destino = VERDE_OSCURO if valor > 0 else ROJO_OSCURO
+    fondo = _mezcla(BLANCO, destino, abs(valor) / saturacion if saturacion else 1.0)
+    return f"background:{_hex(fondo)};color:{_texto_sobre(fondo)}"
+
+
 def estilo_diff(valor, saturacion: float) -> tuple[str, str]:
     """(estilo CSS, texto) de una celda diff_*: verde si > 0, rojo si < 0."""
     if _vacio(valor):
         return "", ""
-    destino = VERDE_OSCURO if valor > 0 else ROJO_OSCURO
-    fondo = _mezcla(BLANCO, destino, abs(valor) / saturacion if saturacion else 1.0)
-    return f"background:{_hex(fondo)};color:{_texto_sobre(fondo)}", porcentaje(valor)
+    return _estilo_divergente(valor, saturacion), porcentaje(valor)
+
+
+def estilo_correlacion(rho, significativa) -> tuple[str, str]:
+    """(estilo CSS, texto) de la celda de correlacion: rho en escala rojo-blanco-verde (saturada en +-1), con * si es significativa."""
+    if _vacio(rho):
+        return "", ""
+    marca = f" {MARCA_SIGNIFICATIVA}" if not _vacio(significativa) and bool(significativa) else ""
+    return _estilo_divergente(rho, 1.0), numero(rho) + marca
+
+
+def nota_correlacion(n, significativa, min_pares: int) -> str:
+    """Texto emergente de la celda de correlacion: pares con dato y, si lo es, que es significativa."""
+    pares = 0 if _vacio(n) else int(n)
+    if pares < min_pares:
+        return f"n = {pares} pares (hacen falta {min_pares})"
+    if not _vacio(significativa) and bool(significativa):
+        return f"n = {pares} pares; significativa tras Benjamini-Hochberg"
+    return f"n = {pares} pares; no significativa tras Benjamini-Hochberg"
 
 
 # ------------------------------------------------------------------ resumen
@@ -156,6 +184,7 @@ class Resumen:
     url_ficha: str = URL_FICHA_FINVIZ    # email.url_ficha: plantilla con {ticker}
     fuente_ficha: str = FUENTE_FICHA_POR_DEFECTO   # email.fuente_ficha: "Finviz" o "Yahoo"
     sectores: dict = field(default_factory=dict)   # ticker -> codigo de SECTORES_FINVIZ
+    nombres: dict = field(default_factory=dict)    # ticker -> nombre de la empresa (columna Name del universo)
 
 
 @dataclass
@@ -214,11 +243,11 @@ def _tabla_html(cabeceras: list[str], filas: list[list]) -> str:
     return f'<table class="resumen"><tr>{th}</tr>{cuerpo}</table>'
 
 
-def _filas_movimientos(df: pd.DataFrame, plantilla: str, sectores: dict) -> list[list]:
-    return [[enlace_ficha(r.ticker, plantilla), TextoIzquierda(nombre_sector(sectores.get(r.ticker))),
-             numero(r.puntos_antes), numero(r.puntos_ahora),
-             ("+" if r.dif_puntos > 0 else "") + numero(r.dif_puntos), porcentaje(r.dif_pct)]
-            for r in df.itertuples()]
+def _filas_movimientos(df: pd.DataFrame, r: "Resumen") -> list[list]:
+    return [[enlace_ficha(m.ticker, r.url_ficha), TextoIzquierda(nombre_sector(r.sectores.get(m.ticker))),
+             TextoIzquierda(r.nombres.get(m.ticker, "")), numero(m.puntos_antes), numero(m.puntos_ahora),
+             ("+" if m.dif_puntos > 0 else "") + numero(m.dif_puntos), porcentaje(m.dif_pct)]
+            for m in df.itertuples()]
 
 
 def _texto_correlacion(c: Correlaciones) -> list[str]:
@@ -249,19 +278,21 @@ def _conclusion(c: Correlaciones) -> str:
         return ("Por ahora no hay evidencia de que una subida de la puntuación vaya seguida de una subida "
                 "del precio.")
     signo = "positiva" if (p["conjunta_rho"] or 0) > 0 else "negativa"
-    return (f"La relación conjunta es {signo}; revisa las empresas significativas en la columna "
-            f"{COLUMNA_CORRELACION} del adjunto.")
+    return (f"La relación conjunta es {signo}; revisa las empresas significativas (marcadas con "
+            f"{MARCA_SIGNIFICATIVA}) en la columna \"{CABECERA_CORRELACION}\" del adjunto.")
 
 
-def _vinetas_movimientos(mv: dict, n: int, umbral: str, plantilla: str, sectores: dict) -> list[Vineta]:
+def _vinetas_movimientos(r: "Resumen", umbral: str) -> list[Vineta]:
     """
     Top y bottom de la ultima ejecucion frente a la penultima, solo entre las
     empresas con puntos >= umbral en la ultima, cada uno con su tabla debajo.
     """
+    mv, n = r.movimientos, r.top_n
     if len(mv["fechas"]) != 2:
         return [Vineta(f"Top {n}: Hace falta una segunda ejecución para comparar."),
                 Vineta(f"Bottom {n}: Hace falta una segunda ejecución para comparar.")]
-    cab = ["Ticker", COLUMNA_SECTOR, "Puntos antes", "Puntos ahora", "Dif. puntos", "Dif.% última semana"]
+    cab = ["Ticker", COLUMNA_SECTOR, COLUMNA_NOMBRE, "Puntos antes", "Puntos ahora", "Dif. puntos",
+           "Dif.% última semana"]
     entre = f"de {fecha_corta(mv['fechas'][0])} a {fecha_corta(mv['fechas'][1])}"
     vinetas = []
     for nombre, clave, que, ninguna in (
@@ -269,7 +300,7 @@ def _vinetas_movimientos(mv: dict, n: int, umbral: str, plantilla: str, sectores
             ("Bottom", "bajan", f"más bajan y que continúan con >={umbral} puntos", "Ninguna baja.")):
         df = mv[clave]
         vinetas.append(Vineta(f"{nombre} {len(df)} que {que} ({entre}):",
-                              (cab, _filas_movimientos(df, plantilla, sectores)))
+                              (cab, _filas_movimientos(df, r)))
                        if len(df) else Vineta(f"{nombre} {n} que {que}: {ninguna}"))
     return vinetas
 
@@ -312,7 +343,7 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
                    f"{pu['n_total']} empresas disponibles)."),
             Vineta(f"Hay {pu['n_umbral']} empresas (de {pu['n_total']}) que tienen >= {umbral} puntos. "
                    f"--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya."),
-            *_vinetas_movimientos(r.movimientos, r.top_n, umbral, r.url_ficha, r.sectores),
+            *_vinetas_movimientos(r, umbral),
         ]),
         Seccion('CORRELACIÓN "PUNTUACIÓN VS PRECIO"', vinetas=[Vineta(t) for t in correlacion]),
         Seccion("ESPACIO EN DISCO", vinetas=[
@@ -341,6 +372,8 @@ fieldset.filtro{border:1px solid #d0d0d0}fieldset.filtro label{display:inline-bl
 #detalle th,#detalle td{white-space:nowrap;padding:2px 5px;font-size:12px}
 #detalle th button{all:unset;cursor:pointer}#detalle th button:hover{text-decoration:underline}
 #detalle th button:focus-visible{outline:2px solid #1a1a1a}
+#detalle td.nombre{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+#detalle th.larga{white-space:normal;min-width:170px;max-width:230px}
 #detalle th button::after{content:"\\2195";margin-left:4px;color:#767676}
 #detalle th[aria-sort=ascending] button::after{content:"\\25B2";color:#1a1a1a}
 #detalle th[aria-sort=descending] button::after{content:"\\25BC";color:#1a1a1a}
@@ -389,8 +422,8 @@ def nombre_adjunto(r: Resumen) -> str:
     return f"finviz_analysis_solvencia_{r.fecha}.html"
 
 
-# Filtros del adjunto, que se suman: ticker que empieza por lo escrito (sin
-# distinguir mayusculas), casilla "Con N puntos o mas" y, como en la web, una
+# Filtros del adjunto, que se suman: ticker que empieza por lo escrito o nombre
+# que lo contiene (sin distinguir mayusculas), casilla "Con N puntos o mas" y, como en la web, una
 # casilla por sector que oculta sus empresas (las de sector desconocido no se
 # ocultan nunca). El contador dice cuantas de las buscadas oculta cada filtro,
 # para que no parezca que faltan.
@@ -404,7 +437,7 @@ JS_FILTROS = """
     var marcadas=sectores.querySelectorAll('input:checked');
     for(var j=0;j<marcadas.length;j++)excluidos[marcadas[j].value]=true;
     for(var i=0;i<filas.length;i++){
-      var f=filas[i],ver=f.getAttribute('data-ticker').indexOf(q)===0;
+      var f=filas[i],ver=f.getAttribute('data-ticker').indexOf(q)===0||f.getAttribute('data-nombre').indexOf(q)!==-1;
       if(ver&&solventes.checked&&f.getAttribute('data-solvente')!=='1'){ver=false;pocos++;}
       else if(ver&&excluidos[f.getAttribute('data-sector')]===true){ver=false;porSector++;}
       f.style.display=ver?'':'none';if(ver)n++;
@@ -422,7 +455,7 @@ JS_FILTROS = """
 
 # Orden de la tabla al pinchar en la cabecera. La primera vez, los numeros y la
 # fecha van de mayor a menor y los textos de la A a la Z; pinchar otra vez
-# invierte el orden. Las celdas sin dato van siempre al final y los empates, por
+# invierte el orden. Los textos se comparan sin distinguir mayusculas. Las celdas sin dato van siempre al final y los empates, por
 # ticker (las dos reglas de analisis.detalle). Las celdas con data-v se ordenan
 # por ese valor (el numero sin redondear, vacio si no hay dato) y el resto por su texto.
 JS_ORDEN = """
@@ -434,7 +467,7 @@ JS_ORDEN = """
     var lista=Array.prototype.map.call(cuerpo.rows,function(f){
       var c=f.cells[col],v=c.getAttribute('data-v');
       if(v===null)v=c.textContent;
-      return {fila:f,ticker:f.getAttribute('data-ticker'),valor:v===''?null:(tipo==='numero'?parseFloat(v):v)};
+      return {fila:f,ticker:f.getAttribute('data-ticker'),valor:v===''?null:(tipo==='numero'?parseFloat(v):(tipo==='texto'?v.toUpperCase():v))};
     });
     lista.sort(function(a,b){
       if(a.valor!==b.valor){
@@ -461,21 +494,23 @@ COLUMNA_ORDEN_INICIAL = next(iter(HORIZONTES))   # diff_last_week: el orden en q
 def _cabecera_ordenable(columna: str, tipo: str) -> str:
     """Celda de cabecera con su boton de ordenar; tipo: "texto", "fecha" o "numero" (ver JS_ORDEN)."""
     orden = ' aria-sort="descending"' if columna == COLUMNA_ORDEN_INICIAL else ""
-    return f'<th data-tipo="{tipo}"{orden}><button type="button">{escape(columna)}</button></th>'
+    larga = ' class="larga"' if len(columna) > 30 else ""   # se parte en varias lineas: no ensancha la columna
+    return f'<th data-tipo="{tipo}"{larga}{orden}><button type="button">{escape(columna)}</button></th>'
 
 
-def _celda_numero(valor, texto: str, estilo: str = "") -> str:
+def _celda_numero(valor, texto: str, estilo: str = "", nota: str = "") -> str:
     """Celda numerica: muestra el texto redondeado y guarda en data-v el valor con el que se ordena."""
     exacto = "" if _vacio(valor) else repr(round(float(valor), 6))
-    return f'<td class="n" data-v="{exacto}" style="{estilo}">{escape(texto)}</td>'
+    titulo = f' title="{escape(nota)}"' if nota else ""
+    return f'<td class="n" data-v="{exacto}" style="{estilo}"{titulo}>{escape(texto)}</td>'
 
 
 def _filtros_html(umbral: str) -> str:
     """Controles de los filtros. autocomplete=off: al recargar, el navegador vuelve a los valores de partida."""
     casillas = "".join(f'<label><input type="checkbox" value="{codigo}" autocomplete="off"> {escape(nombre)}</label>'
                        for codigo, nombre in SECTORES_FINVIZ.items())
-    return ('<div class="filtro"><label for="buscar">Buscar ticker: </label>'
-            '<input id="buscar" type="search" autocomplete="off" placeholder="p. ej. AAPL"></div>'
+    return ('<div class="filtro"><label for="buscar">Buscar ticker o nombre: </label>'
+            '<input id="buscar" type="search" autocomplete="off" placeholder="p. ej. AAPL o apple"></div>'
             f'<div class="filtro"><label><input id="solo_solventes" type="checkbox" value="{umbral}" '
             f'autocomplete="off" checked> Con {umbral} puntos o más</label></div>'
             f'<fieldset id="sectoresExcluidos" class="filtro"><legend>Excluir sectores</legend>{casillas}</fieldset>'
@@ -484,8 +519,8 @@ def _filtros_html(umbral: str) -> str:
 
 def adjunto_html(r: Resumen) -> str:
     """Pagina autocontenida con la tabla de DETALLE, sus filtros y su cabecera ordenable."""
-    columnas = {"ticker": "texto", COLUMNA_SECTOR: "texto", "puntos_solvencia": "numero", "fecha": "fecha",
-                **dict.fromkeys(HORIZONTES, "numero"), COLUMNA_CORRELACION: "numero"}
+    columnas = {"ticker": "texto", COLUMNA_SECTOR: "texto", COLUMNA_NOMBRE: "texto", "puntos_solvencia": "numero",
+                "fecha": "fecha", **dict.fromkeys(HORIZONTES, "numero"), CABECERA_CORRELACION: "numero"}
     filas = []
     for fila in r.detalle.itertuples(index=False):
         d = fila._asdict()
@@ -495,24 +530,31 @@ def adjunto_html(r: Resumen) -> str:
         sector = r.sectores.get(d["ticker"])
         solvente = not _vacio(d["puntos_solvencia"]) and d["puntos_solvencia"] >= r.umbral
         sin_sector = "" if sector in SECTORES_FINVIZ else ' data-v=""'   # al ordenar, como las celdas sin dato
+        nombre = r.nombres.get(d["ticker"], "")
         celdas = [f"<td>{enlace}</td>", f"<td{sin_sector}>{escape(nombre_sector(sector))}</td>",
+                  f'<td class="nombre" title="{escape(nombre)}">{escape(nombre)}</td>',
                   _celda_numero(d["puntos_solvencia"], texto, estilo),
                   f"<td>{pd.Timestamp(d['fecha']):%Y-%m-%d}</td>"]
         for h in HORIZONTES:
             estilo, texto = estilo_diff(d[h], r.saturacion)
             celdas.append(_celda_numero(d[h], texto, estilo))
-        correlacion = d.get(COLUMNA_CORRELACION)
-        celdas.append(_celda_numero(correlacion, numero(correlacion)))
-        filas.append(f'<tr data-ticker="{escape(str(d["ticker"]).upper())}" data-sector="{sector or ""}" '
-                     f'data-solvente="{int(solvente)}">' + "".join(celdas) + "</tr>")
+        correlacion, significativa = d.get(COLUMNA_CORRELACION), d.get(COLUMNA_CORRELACION_SIGNIFICATIVA)
+        estilo, texto = estilo_correlacion(correlacion, significativa)
+        celdas.append(_celda_numero(correlacion, texto, estilo, nota_correlacion(
+            d.get(COLUMNA_CORRELACION_N), significativa, r.correlaciones.min_pares)))
+        filas.append(f'<tr data-ticker="{escape(str(d["ticker"]).upper())}" data-nombre="{escape(nombre.upper())}" '
+                     f'data-sector="{sector or ""}" data-solvente="{int(solvente)}">' + "".join(celdas) + "</tr>")
     th = "".join(_cabecera_ordenable(c, tipo) for c, tipo in columnas.items())
     umbral = numero(r.umbral, 0)
     leyenda = [
         f"Puntos: gris si < {umbral}; escala de verdes >= {umbral}. Máximo teórico: {numero(r.maximo)}",
         "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, "
         "1, 3, 6, 9 y 12 meses. Colores rojo a verde.",
-        "Correlación \"puntos vs precio\": rho de Spearman entre la variación SEMANAL de los puntos y la del "
-        f"precio la SEMANA SIGUIENTE. Requiere tener datos de al menos {r.correlaciones.min_pares} semanas.",
+        f"{CABECERA_CORRELACION}: rho de Spearman, con todo el histórico de cada empresa, entre la variación "
+        "SEMANAL de los puntos y la del precio la SEMANA SIGUIENTE. Colores rojo (negativa), blanco (0) y verde "
+        f"(positiva); {MARCA_SIGNIFICATIVA} = significativa tras Benjamini-Hochberg. Requiere al menos "
+        f"{r.correlaciones.min_pares} pares de semanas consecutivas ({r.correlaciones.min_pares + 2} ejecuciones "
+        "seguidas); al pasar el ratón se ve cuántos tiene.",
     ]
     return (f"<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">"
             f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
