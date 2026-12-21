@@ -67,7 +67,7 @@ email:
   activar: true
   mercado: UE
   titulo: finviz_analysis
-  objetivo: "Almacenar puntos de solvencia de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX)."
+  objetivo: "guardar PUNTOS DE SOLVENCIA de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX) y calcular CAMBIOS en los puntos de cada empresa."
   # Ficha enlazada desde cada ticker del cuerpo del email, y nombre de la fuente en los textos
   url_ficha: "https://finance.yahoo.com/quote/{ticker}/"
   fuente_ficha: Yahoo

@@ -523,7 +523,7 @@ La misma web y el mismo proceso semanal para las empresas de BOLSA UE (DAX, CAC 
 | `lectura.tickers_comprobacion` | `AAPL`, `MSFT` | `SAP.DE`, `ITX.MC` |
 | `ciclo.duracion_max_horas` | 22 | 3 |
 | `analisis.puntos_maximos` | 26,31 | 25,01 (sin Short Float) |
-| `email.mercado`, `email.objetivo` | `EEUU`, puntos y cambios de todas las empresas | `UE`, los 6 índices |
+| `email.mercado`, `email.objetivo` | `EEUU`, puntos y cambios de todas las empresas | `UE`, puntos y cambios de los 6 índices |
 | `email.url_ficha`, `email.fuente_ficha` | ficha de Finviz, `Finviz` | `https://finance.yahoo.com/quote/{ticker}/`, `Yahoo` |
 
 `tests/test_modo_ue.py` comprueba que las dos configuraciones tienen las mismas claves y que no comparten carpeta, log ni tabla.

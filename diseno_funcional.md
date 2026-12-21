@@ -632,7 +632,7 @@ Es el mismo proceso de §9 con `--config config/configuracion_ue.yml`. Comparte 
 
 - **Universo:** el de §10.1, unas 195 empresas en 2 lotes.
 - **Datos propios:** tabla `finvizanalysis.solvencia_ue` (mismas columnas que `solvencia`), carpeta `C:\finvizanalysis\ue\` y logs `finvizanalysis_ue.log` y `finvizanalysis_ue_lanzamiento.log`. El ciclo se reanuda leyendo las líneas `CICLO` y `TICKER` del log (§9.3), así que los dos mercados no pueden compartirlo.
-- **Email:** `SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)`, con el objetivo "Almacenar puntos de solvencia de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX)". Los tickers enlazan a su ficha de Yahoo. La escala de verdes llega a 25,01 y el umbral es 16.
+- **Email:** `SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)`, con el objetivo "guardar PUNTOS DE SOLVENCIA de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX) y calcular CAMBIOS en los puntos de cada empresa". Los tickers enlazan a su ficha de Yahoo. La escala de verdes llega a 25,01 y el umbral es 16.
 - **Duración.** Por la ley de Little [34], 3 · 195 / 18 ≈ 33 min como mínimo, más repescas: unos 35-45 min por ciclo. La espera máxima por lote es `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min.
 
 **Calendario: lanzamiento diario a las 12:00 (hora de Madrid) y ciclo en sábado.**
