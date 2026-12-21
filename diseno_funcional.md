@@ -501,10 +501,17 @@ En EE. UU. **puede no coincidir con el de la web**, que es el de la ficha de Fin
 
 **Asunto:** `SOLVENCIA - <mercado> - Puntos <empresas con puntos> empresas (<fecha del ciclo>)`, p. ej. `SOLVENCIA - EEUU - Puntos 2565 empresas (27-nov-2026)`. El mercado (`EEUU` o `UE`, §10.6) dice de qué universo es el informe. Si el proceso falla, el aviso lleva el asunto `SOLVENCIA - <mercado> - ERROR en el proceso de solvencia`.
 
-**Cuerpo.** Va en secciones `TÍTULO: texto`, cada una con sus viñetas, y en este orden:
+**Cuerpo.** Empieza por un **encabezado** con el nombre del proyecto y el mismo objetivo que el adjunto (§9.5; el del modo UE, en §10.6), entre dos líneas de `=`, para que quien lo reciba sepa de un vistazo de qué proyecto es y para qué sirve:
 
-- **`PROYECTO:`** el nombre del proyecto.
-- **`OBJETIVO:`** el mismo texto que el adjunto (§9.5).
+```
+===========================
+PROYECTO: finviz_analysis
+OBJETIVO: guardar PUNTOS DE SOLVENCIA de todas las empresas y calcular CAMBIOS en los puntos de cada empresa.
+===========================
+```
+
+Después va en secciones `TÍTULO: texto`, cada una con sus viñetas, y en este orden:
+
 - **`AVISOS:`** solo si hay tickers sin pedir o lotes fallidos.
 - **`EJECUCIÓN:`**
   - periodo, de la primera a la última descarga, en formato `dd-mmm-aaaa hh:mm`;

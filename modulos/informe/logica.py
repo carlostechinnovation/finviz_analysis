@@ -274,8 +274,16 @@ def _vinetas_movimientos(mv: dict, n: int, umbral: str, plantilla: str, sectores
     return vinetas
 
 
+SEPARADOR_ENCABEZADO = "=" * 27
+
+
+def lineas_encabezado(r: Resumen) -> list[str]:
+    """Encabezado al principio del cuerpo del email (HTML y texto): PROYECTO y OBJETIVO entre lineas de '='."""
+    return [SEPARADOR_ENCABEZADO, f"PROYECTO: {r.titulo}", f"OBJETIVO: {r.objetivo}", SEPARADOR_ENCABEZADO]
+
+
 def secciones_resumen(r: Resumen) -> list[Seccion]:
-    """Secciones del resumen ejecutivo, en el orden del email (diseno_funcional.md 9.6)."""
+    """Secciones del resumen ejecutivo tras el encabezado, en el orden del email (diseno_funcional.md 9.6)."""
     rc, du, pu = r.recuento, r.duraciones, r.puntos
     umbral = numero(r.umbral, 0)
     lotes = du["lotes"]
@@ -287,8 +295,6 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
     if _conclusion(r.correlaciones):
         correlacion.append(_conclusion(r.correlaciones))
     secciones = [
-        Seccion("PROYECTO", r.titulo),
-        Seccion("OBJETIVO", r.objetivo),
         Seccion("EJECUCIÓN", vinetas=[
             Vineta(f"Periodo: {periodo(r)}"),
             Vineta(f"Duración total ({lotes['n']} lotes): {duracion(du['total_seg']) or '—'}."),
@@ -315,7 +321,7 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
         ]),
     ]
     if r.avisos:
-        secciones.insert(2, Seccion("AVISOS", vinetas=[Vineta(a) for a in r.avisos]))
+        secciones.insert(0, Seccion("AVISOS", vinetas=[Vineta(a) for a in r.avisos]))
     return secciones
 
 
@@ -328,6 +334,7 @@ table{border-collapse:collapse;font-size:12px}th,td{border:1px solid #d0d0d0;pad
 th{background:#f3f3f3;text-align:left;position:sticky;top:0}td.n{text-align:right;white-space:nowrap}
 table.resumen{margin:4px 0 6px}table.resumen td{text-align:right}table.resumen td:first-child,table.resumen td.t{text-align:left}
 .nota{color:#555;font-size:12px}
+.encabezado{font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;margin:0 0 12px}
 .filtro{margin:8px 0;font-size:13px}#buscar{font-size:13px;padding:3px 6px;width:12em}
 fieldset.filtro{border:1px solid #d0d0d0}fieldset.filtro label{display:inline-block;margin:3px 15px 3px 0;white-space:nowrap}
 .marco{overflow:auto;max-height:80vh;max-width:100%;border:1px solid #d0d0d0}
@@ -345,7 +352,8 @@ def _html_vineta(v: Vineta) -> str:
 
 
 def cuerpo_html(r: Resumen) -> str:
-    partes = []
+    partes = ['<div class="encabezado">' + "".join(f"<div>{escape(l)}</div>" for l in lineas_encabezado(r))
+              + "</div>"]
     for s in secciones_resumen(r):
         partes.append(f"<p><b>{escape(s.titulo)}:</b> {escape(s.texto)}</p>")
         if s.vinetas:
@@ -355,7 +363,7 @@ def cuerpo_html(r: Resumen) -> str:
 
 
 def cuerpo_texto(r: Resumen) -> str:
-    salida = []
+    salida = [*lineas_encabezado(r), ""]
     for s in secciones_resumen(r):
         salida.append(f"{s.titulo}: {s.texto}".rstrip())
         for v in s.vinetas:
