@@ -454,7 +454,7 @@ El adjunto empieza con tres líneas:
 
 - `PROYECTO:` el nombre del proyecto;
 - `EJECUCIÓN:` el periodo, de la primera a la última descarga de empresa, en formato `dd-mmm-aaaa hh:mm` (p. ej. `de 27-nov-2026 23:00 a 28-nov-2026 04:54`);
-- `OBJETIVO:` "Almacenar puntos de solvencia de todas las empresas de Russell 3000." (el del modo UE, en §10.6).
+- `OBJETIVO:` "guardar PUNTOS DE SOLVENCIA de todas las empresas y calcular CAMBIOS en los puntos de cada empresa." (el del modo UE, en §10.6).
 
 Debajo van la leyenda, los filtros y la tabla de detalle, con una fila por empresa:
 

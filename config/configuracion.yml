@@ -71,7 +71,7 @@ email:
   # EEUU aqui; UE en el modo UE (mejora FA-UE de mejoras.json). diseno_informatico.md 8
   mercado: EEUU
   titulo: finviz_analysis
-  objetivo: "Almacenar puntos de solvencia de todas las empresas de Russell 3000."
+  objetivo: "guardar PUNTOS DE SOLVENCIA de todas las empresas y calcular CAMBIOS en los puntos de cada empresa."
   # Ficha enlazada desde cada ticker del cuerpo del email, y nombre de la fuente en los textos
   url_ficha: "https://finviz.com/stock?t={ticker}&p=w"
   fuente_ficha: Finviz
