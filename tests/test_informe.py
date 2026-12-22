@@ -230,8 +230,7 @@ def test_adjunto_orden_en_el_navegador(tmp_path, monkeypatch):
 def test_cuerpo_resumen(tmp_path):
     r = _resumen(tmp_path)
     texto = cuerpo_texto(r)
-    assert texto.startswith("=" * 27 + "\nPROYECTO: finviz_analysis\nOBJETIVO: Prueba\n" + "=" * 27
-                            + "\n\nEJECUCIÓN:\n")
+    assert texto.startswith("Proyecto: finviz_analysis\nObjetivo: Prueba\n\nEJECUCIÓN:\n")   # sin lineas de "="
     assert "- Periodo: de 28-nov-2026 00:01 a 28-nov-2026 00:51\n" in texto
     assert "- Duración total (2 lotes): 50 min 00 s.\n" in texto
     assert "- Estadísticas de lotes: mínima 20 min 00 s, media 25 min 00 s, máxima 30 min 00 s" in texto
@@ -254,9 +253,10 @@ def test_cuerpo_resumen(tmp_path):
     assert "- Tabla en MariaDB (datos + índices, estimación de InnoDB): " in texto
     html = cuerpo_html(r)
     assert asunto(r) == "SOLVENCIA - EEUU - Puntos 3 empresas (28-nov-2026)"
-    assert f"<title>{asunto(r)}</title>" in html and "<b>PROYECTO:</b>" not in html
-    assert html.index('<div class="encabezado"><div>' + "=" * 27 + "</div><div>PROYECTO: finviz_analysis</div>"
-                      "<div>OBJETIVO: Prueba</div><div>" + "=" * 27 + "</div></div>") < html.index("EJECUCIÓN:")
+    assert f"<title>{asunto(r)}</title>" in html and "<h1>PROYECTO:" not in html   # el h1 es del adjunto
+    assert html.index('<p class="encabezado"><b>Proyecto:</b> finviz_analysis<br><b>Objetivo:</b> Prueba</p>'
+                      ) < html.index("EJECUCIÓN:")
+    assert "=" * 3 not in html and "monospace" not in html
     assert "<li>Top 1 que más suben y que ahora tienen &gt;=16 puntos (de 21-nov-2026 a 28-nov-2026):<table" in html
     # el ticker de las tablas enlaza a su ficha en Finviz; el texto plano lo deja como texto
     assert '<td><a href="https://finviz.com/stock?t=AAA&amp;p=w">AAA</a></td>' in html

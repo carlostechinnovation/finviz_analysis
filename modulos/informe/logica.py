@@ -305,12 +305,9 @@ def _vinetas_movimientos(r: "Resumen", umbral: str) -> list[Vineta]:
     return vinetas
 
 
-SEPARADOR_ENCABEZADO = "=" * 27
-
-
-def lineas_encabezado(r: Resumen) -> list[str]:
-    """Encabezado al principio del cuerpo del email (HTML y texto): PROYECTO y OBJETIVO entre lineas de '='."""
-    return [SEPARADOR_ENCABEZADO, f"PROYECTO: {r.titulo}", f"OBJETIVO: {r.objetivo}", SEPARADOR_ENCABEZADO]
+def campos_encabezado(r: Resumen) -> list[tuple[str, str]]:
+    """Encabezado al principio del cuerpo del email (HTML y texto): Proyecto y Objetivo, como (etiqueta, valor)."""
+    return [("Proyecto", r.titulo), ("Objetivo", r.objetivo)]
 
 
 def secciones_resumen(r: Resumen) -> list[Seccion]:
@@ -365,7 +362,7 @@ table{border-collapse:collapse;font-size:12px}th,td{border:1px solid #d0d0d0;pad
 th{background:#f3f3f3;text-align:left;position:sticky;top:0}td.n{text-align:right;white-space:nowrap}
 table.resumen{margin:4px 0 6px}table.resumen td{text-align:right}table.resumen td:first-child,table.resumen td.t{text-align:left}
 .nota{color:#555;font-size:12px}
-.encabezado{font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;margin:0 0 12px}
+.encabezado{line-height:1.5;margin:0 0 12px}
 .filtro{margin:8px 0;font-size:13px}#buscar{font-size:13px;padding:3px 6px;width:12em}
 fieldset.filtro{border:1px solid #d0d0d0}fieldset.filtro label{display:inline-block;margin:3px 15px 3px 0;white-space:nowrap}
 .marco{overflow:auto;max-height:80vh;max-width:100%;border:1px solid #d0d0d0}
@@ -385,8 +382,8 @@ def _html_vineta(v: Vineta) -> str:
 
 
 def cuerpo_html(r: Resumen) -> str:
-    partes = ['<div class="encabezado">' + "".join(f"<div>{escape(l)}</div>" for l in lineas_encabezado(r))
-              + "</div>"]
+    partes = ['<p class="encabezado">' + "<br>".join(f"<b>{escape(e)}:</b> {escape(v)}" for e, v in campos_encabezado(r))
+              + "</p>"]
     for s in secciones_resumen(r):
         partes.append(f"<p><b>{escape(s.titulo)}:</b> {escape(s.texto)}</p>")
         if s.vinetas:
@@ -396,7 +393,7 @@ def cuerpo_html(r: Resumen) -> str:
 
 
 def cuerpo_texto(r: Resumen) -> str:
-    salida = [*lineas_encabezado(r), ""]
+    salida = [*(f"{e}: {v}" for e, v in campos_encabezado(r)), ""]
     for s in secciones_resumen(r):
         salida.append(f"{s.titulo}: {s.texto}".rstrip())
         for v in s.vinetas:
