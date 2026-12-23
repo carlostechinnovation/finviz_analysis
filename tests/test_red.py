@@ -7,7 +7,9 @@ local antes de publicarla: FINVIZ_TEST_RED_URL=http://localhost:8000/.
 Tres comprobaciones, con los tickers de lectura.tickers_comprobacion:
   - el proxy propio (proxy/, Cloudflare Worker) devuelve la ficha de Finviz;
   - la web, abierta como la abre el proceso semanal, da puntos, precio y
-    dilucion de todos, con todas las fichas servidas por el proxy propio;
+    dilucion de todos, con todas las fichas y todas las peticiones a SEC
+    EDGAR servidas por el proxy propio (la dilucion es obligatoria: falla si
+    queda "sin_datos", porque los tickers de comprobacion siempre la tienen);
   - el respaldo por r.jina.ai (?sin_proxy_propio) tambien. Falla mientras
     r.jina.ai bloquee finviz.com (p. ej. el 22-dic-2026): la web seguiria
     funcionando con el proxy propio, pero sin respaldo.
@@ -78,6 +80,9 @@ def test_web_con_el_proxy_propio(config, web):
         assert f"[{t}] [OK]" in lectura.log_pagina and "(proxy propio)" in lectura.log_pagina, \
             f"{t} no llego por el proxy propio:\n{lectura.log_pagina[-3000:]}"
     assert "se pide a r.jina.ai" not in lectura.log_pagina, lectura.log_pagina[-3000:]
+    sin_dilucion = {t: (p.dilucion, p.motivo) for t, p in lectura.puntuaciones.items()
+                    if p.dilucion not in ("ok", "alerta")}
+    assert not sin_dilucion, f"Sin dilucion de SEC EDGAR: {sin_dilucion}\n{lectura.log_pagina[-3000:]}"
 
 
 def test_respaldo_por_jina(config, web):

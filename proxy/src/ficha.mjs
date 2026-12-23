@@ -11,6 +11,12 @@
    por empresa en vez de los ~380 KB de la pagina (diseno_informatico.md SS1;
    mejora FA-PROXY-PROPIO de mejoras.json).
 
+   Tambien entrega a la web los datos de SEC EDGAR para la dilucion (?sec=URL),
+   porque la SEC limita a r.jina.ai (HTTP 429 durante 10 minutos, comprobado el
+   2026-12-23): solo dos tipos de URL (URL_SEC_PERMITIDAS), con el contacto que
+   exige la SEC en el User-Agent, guardado como secreto del Worker
+   (SEC_USER_AGENT), nunca en el repositorio.
+
    Se separa de index.mjs para probarlo con node --test (tests/proxy.test.js).
    NOTA DE CODIFICACION: ASCII puro, como docs/app.js y docs/logica.js.
    ========================================================================= */
@@ -20,6 +26,13 @@ export const URL_FICHA_FINVIZ = "https://finviz.com/quote.ashx?t=";
 export const USER_AGENT = "finviz_analysis-proxy/1.0";
 // Tickers de Finviz: letras, numeros, punto y guion (p. ej. BRK-B).
 const RE_TICKER = /^[A-Z0-9.\-]{1,10}$/;
+
+// Las unicas URL de la SEC que se piden: el mapeo ticker -> CIK y la serie
+// XBRL de una etiqueta de una empresa (las de XBRL_TAGS_SHARES en docs/logica.js).
+const URL_SEC_PERMITIDAS = [
+    /^https:\/\/www\.sec\.gov\/files\/company_tickers\.json$/,
+    /^https:\/\/data\.sec\.gov\/api\/xbrl\/companyconcept\/CIK\d{10}\/(us-gaap|dei)\/[A-Za-z]{1,120}\.json$/
+];
 
 export const CABECERAS = {
     "Access-Control-Allow-Origin": "*",
@@ -93,4 +106,30 @@ export function respuestaFicha(status, html) {
     return texto === null
         ? { status: 502, cuerpo: "La pagina de Finviz no trae la tabla de fundamentales" }
         : { status: 200, cuerpo: texto };
+}
+
+/**
+ * URL de la SEC si es una de las permitidas, o null.
+ * @param {string|null} valor Parametro ?sec= de la peticion.
+ * @returns {string|null} URL.
+ */
+export function urlSecPermitida(valor) {
+    const url = String(valor || "");
+    return URL_SEC_PERMITIDAS.some((re) => re.test(url)) ? url : null;
+}
+
+/**
+ * Respuesta del Worker segun lo que contesto la SEC.
+ *  - 200: el JSON tal cual.
+ *  - 404 (la empresa no usa esa etiqueta XBRL): 200 con el aviso de r.jina.ai
+ *    "Target URL returned error 404", que la web ya trata como definitivo.
+ *  - Cualquier otro estado (403, 429, 5xx...): el mismo, con un texto.
+ * @param {number} status Estado HTTP de la SEC.
+ * @param {string} cuerpo Cuerpo de la SEC.
+ * @returns {{status:number, cuerpo:string, json:boolean}} Respuesta.
+ */
+export function respuestaSec(status, cuerpo) {
+    if (status === 200) return { status: 200, cuerpo: String(cuerpo), json: true };
+    if (status === 404) return { status: 200, cuerpo: "Warning: Target URL returned error 404\n", json: false };
+    return { status: status, cuerpo: "SEC respondio HTTP " + status, json: false };
 }

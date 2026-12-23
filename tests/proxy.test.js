@@ -115,3 +115,79 @@ test("logica: el proxy propio va a una ficha por segundo como mucho y minutosEst
     assert.equal(L.minutosEstimados(100, 60), 2);
     assert.equal(L.minutosEstimados(100), Math.ceil(100 / L.PROXY_MAX_POR_MINUTO));   // por defecto, r.jina.ai
 });
+
+test("creaLimitador: con separacion espera un tiempo aleatorio entre una tarea y la siguiente", async () => {
+    const valores = [0, 1, 0.5];                     // aleatorio(): minimo, maximo y punto medio
+    let i = 0;
+    const cola = L.creaLimitador(100, 1000, 1, null, { minMs: 40, maxMs: 120, aleatorio: () => valores[i++ % 3] });
+    const fines = [], inicios = [];
+    const tarea = () => cola.encola(async () => {
+        inicios.push(Date.now());
+        await new Promise(r => setTimeout(r, 5));
+        fines.push(Date.now());
+    });
+    await Promise.all([tarea(), tarea(), tarea(), tarea()]);
+    const esperas = [1, 2, 3].map(k => inicios[k] - fines[k - 1]);
+    assert.ok(esperas[0] >= 38 && esperas[0] < 100, "minima: " + esperas[0]);       // 40 ms
+    assert.ok(esperas[1] >= 118, "maxima: " + esperas[1]);                          // 120 ms
+    assert.ok(esperas[2] >= 78 && esperas[2] < 140, "media: " + esperas[2]);        // 80 ms
+});
+
+test("logica: el proxy propio va de uno en uno, con 0,8-2 s de espera, y estima su tiempo", () => {
+    assert.equal(L.PROXY_PROPIO_MAX_SIMULTANEAS, 1);
+    assert.deepEqual([L.PROXY_PROPIO_ESPERA_MIN_MS, L.PROXY_PROPIO_ESPERA_MAX_MS], [800, 2000]);
+    // 9 empresas: 9 fichas + 9..27 SEC + mapeo = 19..37 peticiones.
+    assert.deepEqual(L.minutosProxyPropio(L.peticionesEstimadas(9, 9)), { min: 1, max: 2 });
+    // Un lote de 100 del proceso semanal: 201..401 peticiones -> 5..17 min.
+    assert.deepEqual(L.minutosProxyPropio(L.peticionesEstimadas(100, 100)), { min: 5, max: 17 });
+    const sec = "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/dei/EntityCommonStockSharesOutstanding.json";
+    assert.equal(L.urlProxyPropioSEC(sec), L.URL_PROXY_PROPIO + "?sec=" + encodeURIComponent(sec));
+});
+
+test("proxy: solo deja pedir a la SEC el mapeo CIK y las series companyconcept", async () => {
+    const { urlSecPermitida, respuestaSec } = await carga("ficha.mjs");
+    for (const bien of ["https://www.sec.gov/files/company_tickers.json",
+                        "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/CommonStockSharesOutstanding.json",
+                        "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/dei/EntityCommonStockSharesOutstanding.json"]) {
+        assert.equal(urlSecPermitida(bien), bien);
+    }
+    for (const mal of [null, "", "https://www.sec.gov/files/company_tickers.json?x=1",
+                       "https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json",
+                       "https://evil.com/https://www.sec.gov/files/company_tickers.json",
+                       "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/../x.json",
+                       "https://finviz.com/quote.ashx?t=AAPL"]) {
+        assert.equal(urlSecPermitida(mal), null, String(mal));
+    }
+    assert.deepEqual(respuestaSec(200, "{\"a\":1}"), { status: 200, cuerpo: "{\"a\":1}", json: true });
+    assert.equal(L.errorDestinoProxy(respuestaSec(404, "").cuerpo), 404);   // etiqueta XBRL que la empresa no usa
+    assert.equal(respuestaSec(429, "").status, 429);
+});
+
+test("proxy: el manejador de la SEC usa el secreto SEC_USER_AGENT y nunca lo devuelve", async (t) => {
+    const { default: worker } = await carga("index.mjs");
+    const original = globalThis.fetch;
+    t.after(() => { globalThis.fetch = original; });
+    const pedidas = [];
+    globalThis.fetch = async (url, opciones) => {
+        pedidas.push([url, opciones.headers["User-Agent"]]);
+        return { status: 200, text: async () => "{\"units\":{\"shares\":[]}}" };
+    };
+    const sec = "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/dei/EntityCommonStockSharesOutstanding.json";
+    const peticion = () => new Request("https://x.workers.dev/?sec=" + encodeURIComponent(sec));
+
+    const sinSecreto = await worker.fetch(peticion(), {});
+    assert.equal(sinSecreto.status, 500);
+    assert.equal(pedidas.length, 0);
+
+    const r = await worker.fetch(peticion(), { SEC_USER_AGENT: "Prueba prueba@ejemplo.invalid" });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("Content-Type"), "application/json; charset=utf-8");
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.ok(!(await r.text()).includes("ejemplo.invalid"));
+    assert.deepEqual(pedidas, [[sec, "Prueba prueba@ejemplo.invalid"]]);
+
+    const mala = await worker.fetch(new Request("https://x.workers.dev/?sec=" + encodeURIComponent("https://evil.com/x.json")),
+                                    { SEC_USER_AGENT: "x" });
+    assert.equal(mala.status, 400);
+    assert.equal(pedidas.length, 1);
+});

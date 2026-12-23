@@ -11,23 +11,23 @@
   "mejoras": [
     {
       "id": "FA-PROXY-PROPIO",
-      "titulo": "Proxy propio (Cloudflare Worker gratuito) para las fichas de Finviz, con r.jina.ai de respaldo",
+      "titulo": "Proxy propio (Cloudflare Worker gratuito) para las fichas de Finviz y SEC EDGAR, con r.jina.ai de respaldo y espera al azar entre peticiones",
       "tipo": "capacidad",
       "estado": "implementado pendiente de probar",
       "fecha_estado": "2026-12-23",
       "pendiente": [
-        "git pull en el servidor y ver en el log del primer lote que las fichas llegan «(proxy propio)»: el proceso semanal no cambia, porque la web publicada ya usa el Worker.",
-        "Comprobar desde el móvil una comparación de varias empresas mientras r.jina.ai bloquee finviz.com: todas las celdas rellenas.",
+        "git pull en el servidor y ver en el log del primer lote que las fichas llegan «(proxy propio)», que la dilución sale en casi todas y que no aparece «se pide a r.jina.ai»: el proceso semanal no cambia, porque la web publicada ya usa el Worker.",
+        "Comprobar desde el móvil una comparación de varias empresas mientras r.jina.ai bloquee finviz.com: todas las celdas rellenas, también la dilución.",
         "Ejecutar python -m pytest en el servidor: test_proxy_propio_da_la_ficha y test_web_con_el_proxy_propio deben pasar (test_respaldo_por_jina falla mientras Jina bloquee finviz.com).",
         "Vigilar el consumo del plan gratuito de Workers (unas 100.000 peticiones al día) en el panel de Cloudflare durante el primer ciclo semanal."
       ],
-      "descripcion": "Petición de Carlos del 2026-12-22/23. r.jina.ai bloqueó finviz.com para todos sus usuarios anónimos cinco veces seguidas, de una hora cada una, y la web no rellenaba ninguna celda, tampoco desde el móvil. Carlos no quería pasar por su servidor de producción. Ningún proxy CORS gratuito servía, y Finviz no envía Access-Control-Allow-Origin. Un Cloudflare Worker del plan gratuito (proxy/) pide la ficha a Finviz, identificándose como finviz_analysis-proxy/1.0 y sin hacerse pasar por navegador, y devuelve solo la cabecera y la tabla de fundamentales (~2 KB) en el formato de Jina, con CORS abierto. La web se la pide primero a él, con su propia cola (1 por segundo), y si no la da, a Jina; SEC EDGAR y Yahoo siguen por Jina. Sustituye a la lectura directa con Chromium con ventana del 22-dic (commit 6d8fb13), que se quita: solo servía al proceso semanal y exigía escritorio en el servidor. Nueva prueba de humo con red, tests/test_red.py, activa por defecto.",
+      "descripcion": "Petición de Carlos del 2026-12-22/23. r.jina.ai bloqueó finviz.com para todos sus usuarios anónimos cinco veces seguidas, de una hora cada una, y la web no rellenaba ninguna celda, tampoco desde el móvil. Carlos no quería pasar por su servidor de producción. Ningún proxy CORS gratuito servía, y Finviz no envía Access-Control-Allow-Origin. Un Cloudflare Worker del plan gratuito (proxy/) pide la ficha a Finviz, identificándose como finviz_analysis-proxy/1.0 y sin hacerse pasar por navegador, y devuelve solo la cabecera y la tabla de fundamentales (~2 KB) en el formato de Jina, con CORS abierto. La web se la pide primero a él y, si no la da, a Jina. El 23-dic la dilución, que es obligatoria, salía sin datos en todas las empresas: la SEC respondía a Jina con un 429 de 10 minutos, y su mapeo ticker→CIK exige un contacto. Desde entonces el Worker también pide a la SEC (?sec=, solo company_tickers.json y companyconcept), identificándose con el contacto del secreto SEC_USER_AGENT, que no está en el repositorio. Por petición de Carlos, la cola del proxy propio va de una en una, con una espera al azar de 0,8 a 2 s entre peticiones, como bolsa (ingesta_wait_min/max). Yahoo (modo UE) sigue por Jina. Sustituye a la lectura directa con Chromium con ventana del 22-dic (commit 6d8fb13), que se quita: solo servía al proceso semanal y exigía escritorio en el servidor. Nueva prueba de humo con red, tests/test_red.py, activa por defecto.",
       "fundamento": "La fuente es la misma ficha de Finviz: los puntos no cambian de definición. Solo cambia el intermediario, que pasa de uno de terceros que fallaba para todos a la vez a uno propio y gratuito, con el de terceros de respaldo. Detalle en diseno_informatico §1 y §5.",
-      "coste_implantacion": "Bajo: proxy/ (Worker y wrangler.toml), docs/logica.js (§5b) y docs/app.js (descargaDatos, pideAlProxy, estimación), tests (proxy.test.js y test_red.py) y documentación.",
+      "coste_implantacion": "Bajo: proxy/ (Worker, ruta ?sec, wrangler.toml y el secreto SEC_USER_AGENT), docs/logica.js (§5b y la separación al azar de creaLimitador) y docs/app.js (pideConRespaldo, descargaDatos, cargaMapeoCIK, buscaDilucionSEC, validaSEC, estimación), tests (proxy.test.js y test_red.py, que exige la dilución) y documentación.",
       "impacto_estimado": {
-        "cobertura": "+100 % de las empresas durante un bloqueo de Jina a finviz.com (antes, 0 fichas); igual el resto del tiempo",
-        "peticiones_proxy": "−1 petición a r.jina.ai por empresa (la ficha); quedan las de la SEC",
-        "tiempo_calculo": "Algo menos: las fichas van por una cola de 60 por minuto y la SEC sola por la de 18 de Jina (25 empresas en 126 s)",
+        "cobertura": "+100 % de las empresas durante un bloqueo de Jina a finviz.com (antes, 0 fichas), y dilución aunque la SEC limite a Jina (antes, sin datos en todas)",
+        "peticiones_proxy": "Ninguna a r.jina.ai mientras el Worker responda (antes, de 2 a 4 por empresa); de 2 a 4 al Worker por empresa",
+        "tiempo_calculo": "Parecido: de una en una con 0,8-2 s de espera, de 1,2 a 2,4 s por petición (9 empresas en 45 s; de 5 a 17 min por lote de 100, dentro del timeout_lote_min calculado para Jina)",
         "almacenamiento": "0"
       }
     },

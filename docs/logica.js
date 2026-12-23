@@ -391,15 +391,25 @@ const PRIORIDAD_SEC = 1;
    celda se rellena. El Worker de proxy/ pide la ficha a Finviz y devuelve
    solo la cabecera y la tabla de fundamentales, en el mismo formato que
    r.jina.ai (extraeDatosMarkdown, extraeSector y errorDestinoProxy no
-   cambian). Las fichas se le piden primero a el; si no la da (salvo un
-   ticker inexistente), se piden a r.jina.ai como antes. SEC EDGAR y Yahoo
-   siguen por r.jina.ai. Con ?sin_proxy_propio en la URL no se usa (pruebas).
-   Tiene su propia cola: no gasta el cupo de r.jina.ai, y como mucho pide una
-   ficha por segundo a Finviz (cortesia).
+   cambian). Tambien entrega los JSON de SEC EDGAR de la dilucion (?sec=URL):
+   la SEC limita a r.jina.ai (HTTP 429 durante 10 minutos, comprobado el
+   2026-12-23), y el Worker se identifica ante ella con el contacto que exige.
+   Todo se le pide primero a el; si no responde (salvo que Finviz o la SEC
+   digan que el dato no existe: 404), se pide a r.jina.ai como antes. Yahoo
+   (modo UE) sigue por r.jina.ai. Con ?sin_proxy_propio en la URL no se usa.
+   Tiene su propia cola, de una en una y con una espera aleatoria de 0,8 a 2 s
+   entre peticiones, el mismo rango que la ingesta de bolsa
+   (ingesta_wait_min/max): no gasta el cupo de r.jina.ai y no pide a Finviz ni
+   a la SEC a un ritmo fijo de robot.
    ------------------------------------------------------------------------- */
 const URL_PROXY_PROPIO = "https://finviz-ficha.misproyectostic.workers.dev/";
 const PROXY_PROPIO_MAX_POR_MINUTO = 60;
-const PROXY_PROPIO_MAX_SIMULTANEAS = 2;
+const PROXY_PROPIO_MAX_SIMULTANEAS = 1;
+const PROXY_PROPIO_ESPERA_MIN_MS = 800;
+const PROXY_PROPIO_ESPERA_MAX_MS = 2000;
+// Duracion tipica de una peticion al Worker (~0,35 s medidos el 2026-12-23),
+// solo para estimar el tiempo de una comparacion.
+const PROXY_PROPIO_DURACION_TIPICA_MS = 400;
 const PARAM_SIN_PROXY_PROPIO = "sin_proxy_propio";
 
 /**
@@ -409,6 +419,26 @@ const PARAM_SIN_PROXY_PROPIO = "sin_proxy_propio";
  */
 function urlProxyPropio(ticker) {
     return URL_PROXY_PROPIO + "?t=" + encodeURIComponent(ticker);
+}
+
+/**
+ * URL del proxy propio para un JSON de SEC EDGAR.
+ * @param {string} objetivo URL de la SEC (mapeo CIK o companyconcept).
+ * @returns {string} URL del Worker.
+ */
+function urlProxyPropioSEC(objetivo) {
+    return URL_PROXY_PROPIO + "?sec=" + encodeURIComponent(objetivo);
+}
+
+/**
+ * Minutos que tardara la cola del proxy propio en n peticiones: una tras
+ * otra, cada una con su duracion tipica y la espera aleatoria.
+ * @param {{min:number, max:number}} p Peticiones previstas (peticionesEstimadas).
+ * @returns {{min:number, max:number}} Minutos, como minimo 1.
+ */
+function minutosProxyPropio(p) {
+    const minutos = (n, esperaMs) => Math.max(1, Math.ceil(n * (esperaMs + PROXY_PROPIO_DURACION_TIPICA_MS) / 60000));
+    return { min: minutos(p.min, PROXY_PROPIO_ESPERA_MIN_MS), max: minutos(p.max, PROXY_PROPIO_ESPERA_MAX_MS) };
 }
 
 /**
@@ -423,17 +453,23 @@ function usaProxyPropio(parametros, esMercadoUE) {
 
 // Cola con prioridad que no arranca mas de maxPorVentana tareas en cada
 // ventana deslizante de ventanaMs, ni mas de maxSimultaneas a la vez. A igual
-// prioridad, por orden de llegada. "reloj" solo se inyecta en los tests.
+// prioridad, por orden de llegada. "reloj" solo se inyecta en los tests. Con
+// "separacion" ({minMs, maxMs, aleatorio}), al terminar cada tarea se espera
+// un tiempo aleatorio entre minMs y maxMs antes de arrancar la siguiente
+// (aleatorio() en [0, 1); Math.random si no se da).
 /**
  * Crea la cola con cupo por ventana deslizante y maximo de tareas simultaneas.
  * @param {number} maxPorVentana Arranques maximos por ventana.
  * @param {number} ventanaMs Duracion de la ventana en ms.
  * @param {number} maxSimultaneas Tareas en vuelo como maximo.
  * @param {function():number} [reloj] Reloj inyectable (tests).
+ * @param {{minMs:number, maxMs:number, aleatorio?:function():number}} [separacion]
+ *     Espera aleatoria tras cada tarea.
  * @returns {{encola:Function,pausa:Function,pendientes:Function}} La cola.
  */
-function creaLimitador(maxPorVentana, ventanaMs, maxSimultaneas, reloj) {
+function creaLimitador(maxPorVentana, ventanaMs, maxSimultaneas, reloj, separacion) {
     reloj = reloj || Date.now;
+    const aleatorio = (separacion && separacion.aleatorio) || Math.random;
     const inicios = [];
     const cola = [];
     let activas = 0, orden = 0, pausaHasta = 0, temporizador = null;
@@ -463,7 +499,14 @@ function creaLimitador(maxPorVentana, ventanaMs, maxSimultaneas, reloj) {
             inicios.push(ahora);
             activas++;
             // Se libera el hueco ANTES de avisar a quien espera la tarea.
-            const libera = () => { activas--; bombea(); };
+            const libera = () => {
+                activas--;
+                if (separacion) {
+                    const espera = separacion.minMs + aleatorio() * (separacion.maxMs - separacion.minMs);
+                    pausaHasta = Math.max(pausaHasta, reloj() + espera);
+                }
+                bombea();
+            };
             Promise.resolve()
                 .then(tarea.fn)
                 .then(v => { libera(); tarea.resolve(v); },
@@ -1314,7 +1357,8 @@ if (typeof module !== "undefined" && module.exports) {
         PROXY_MAX_POR_MINUTO, PROXY_VENTANA_MS, PROXY_MAX_SIMULTANEAS, PROXY_MAX_INTENTOS,
         PROXY_PAUSA_429_MS, PRIORIDAD_FINVIZ, PRIORIDAD_SEC,
         URL_PROXY_PROPIO, PROXY_PROPIO_MAX_POR_MINUTO, PROXY_PROPIO_MAX_SIMULTANEAS, PARAM_SIN_PROXY_PROPIO,
-        urlProxyPropio, usaProxyPropio,
+        PROXY_PROPIO_ESPERA_MIN_MS, PROXY_PROPIO_ESPERA_MAX_MS, PROXY_PROPIO_DURACION_TIPICA_MS,
+        urlProxyPropio, urlProxyPropioSEC, usaProxyPropio, minutosProxyPropio,
         creaLimitador, esReintentable, errorDestinoProxy, interpretaErrorProxy, esBusquedaFinviz,
         SELECTOR_FICHA_FINVIZ, esSinContenidoSelector, minutosEstimados, peticionesEstimadas,
         PESOS_FILTROS, PUNTOS_ALERTA_DILUCION, ETIQUETA_VALOR_CONTABLE,
