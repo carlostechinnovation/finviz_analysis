@@ -13,8 +13,14 @@ las marcas que el usuario no ve (diseno_informatico.md 6.2):
 Si la pagina no termina a tiempo se leen igualmente las casillas: las que ya
 tienen ficha y dilucion resuelta son validas (sus puntos ya no cambian).
 
+Con lectura.finviz_directo, las fichas de Finviz no pasan por r.jina.ai: el
+navegador las pide directamente a Finviz (modulos/lector/finviz_directo.py), y
+para eso abre Chromium con ventana (lectura.navegador_visible), porque
+Cloudflare rechaza al Chromium sin ventana.
+
 Interfaz Lector con una implementacion real (LectorPlaywright) y la factoria
-crear_lector(config). Los tests usan su propio lector falso: nunca salen a Internet.
+crear_lector(config). Los tests unitarios usan su propio lector falso; solo
+tests/test_red.py (prueba de humo) sale a Internet.
 """
 import logging
 import math
@@ -22,6 +28,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from modulos.lector.finviz_directo import PATRON_FICHA, Ritmo, ServidorFinvizDirecto
 from modulos.lector.navegador import usar_navegador_del_entorno
 
 logger = logging.getLogger(__name__)
@@ -57,6 +64,7 @@ class ResultadoLectura:
     terminada: bool = True
     bloqueo_proxy: bool = False
     log_pagina: str = ""
+    finviz_directo: object = None   # Recuento de finviz_directo.py, o None si no se uso
 
     def validas(self) -> list[Puntuacion]:
         return [p for p in self.puntuaciones.values() if p.valida]
@@ -116,17 +124,45 @@ class Lector(ABC):
 
 
 class LectorPlaywright(Lector):
-    """Chromium sin ventana (Playwright), el de dentro del entorno conda."""
+    """
+    Chromium de Playwright, el de dentro del entorno conda. Con
+    finviz_directo, las fichas de Finviz se sirven sin proxy (ver la cabecera
+    del modulo) y conviene visible=True: sin ventana, Cloudflare responde 403 y
+    esas fichas acaban yendo por r.jina.ai.
+    """
 
     TIMEOUT_CARGA_MS = 120_000
+
+    def __init__(self, visible: bool = False, finviz_directo: bool = False, intervalo_directo_s: float = 1.0):
+        self.visible = visible
+        self.finviz_directo = finviz_directo
+        self.intervalo_directo_s = intervalo_directo_s
+        if finviz_directo and not visible:
+            logger.warning("lectura.finviz_directo sin lectura.navegador_visible: Cloudflare rechaza a Chromium "
+                           "sin ventana y las fichas de Finviz iran por r.jina.ai")
+
+    def _abrir(self, pw):
+        """Chromium con ventana si se pidio; si no puede abrirla (p. ej. sin escritorio), sin ventana."""
+        if self.visible:
+            try:
+                return pw.chromium.launch(headless=False)
+            except Exception as e:
+                logger.warning("No se pudo abrir Chromium con ventana (%s): se abre sin ventana; las fichas de "
+                               "Finviz iran por r.jina.ai", str(e).splitlines()[0] if str(e) else type(e).__name__)
+        return pw.chromium.launch(headless=True)
 
     def leer(self, url: str, timeout_min: float) -> ResultadoLectura:
         from playwright.sync_api import TimeoutError as TimeoutPlaywright, sync_playwright
         usar_navegador_del_entorno()
+        servidor = None
         with sync_playwright() as pw:
-            navegador = pw.chromium.launch(headless=True)
+            navegador = self._abrir(pw)
             try:
-                pagina = navegador.new_page()
+                contexto = navegador.new_context()
+                if self.finviz_directo:
+                    servidor = ServidorFinvizDirecto(contexto, Ritmo(self.intervalo_directo_s))
+                    contexto.route(PATRON_FICHA, servidor)
+                pagina = contexto.new_page()
                 pagina.goto(url, wait_until="load", timeout=self.TIMEOUT_CARGA_MS)
                 terminada = True
                 try:
@@ -140,7 +176,11 @@ class LectorPlaywright(Lector):
                 log_pagina = pagina.evaluate(_JS_LOG)
             finally:
                 navegador.close()
-        return ResultadoLectura(interpretar_celdas(celdas), terminada, bool(bloqueo), str(log_pagina or ""))
+        recuento = servidor.recuento if servidor else None
+        if recuento:
+            logger.info(recuento.resumen())
+        return ResultadoLectura(interpretar_celdas(celdas), terminada, bool(bloqueo), str(log_pagina or ""),
+                                recuento)
 
 
 def crear_lector(config) -> Lector:
@@ -148,4 +188,6 @@ def crear_lector(config) -> Lector:
     tipo = str(config.get("lectura.lector", "playwright")).lower()
     if tipo != "playwright":
         raise ValueError(f"lectura.lector desconocido: '{tipo}'")
-    return LectorPlaywright()
+    return LectorPlaywright(visible=bool(config.get("lectura.navegador_visible", False)),
+                            finviz_directo=bool(config.get("lectura.finviz_directo", False)),
+                            intervalo_directo_s=float(config.get("lectura.finviz_directo_intervalo_s", 1.0)))

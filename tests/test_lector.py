@@ -30,3 +30,24 @@ def test_timeout_lote():
     assert timeout_lote_min(2, P) == 20                  # minimo
     assert round(timeout_lote_min(100, P), 1) == 44.6    # 2 * 401 / 18
     assert timeout_lote_min(500, P) == 60                # tope
+
+
+def test_crear_lector_finviz_directo():
+    from modulos.configuracion.logica import Config
+    from modulos.lector.logica import crear_lector
+    lector = crear_lector(Config({"lectura": {"lector": "playwright", "finviz_directo": True,
+                                              "navegador_visible": True, "finviz_directo_intervalo_s": 2}}))
+    assert (lector.visible, lector.finviz_directo, lector.intervalo_directo_s) == (True, True, 2.0)
+    por_defecto = crear_lector(Config({"lectura": {"lector": "playwright"}}))
+    assert (por_defecto.visible, por_defecto.finviz_directo) == (False, False)
+
+
+def test_configuraciones_versionadas():
+    """EE. UU. lee Finviz directo con ventana; la UE (solo Yahoo) no."""
+    from modulos.configuracion.logica import cargar_configuracion
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parent.parent
+    eeuu = cargar_configuracion(str(raiz / "config" / "configuracion.yml"), con_secretos=False)
+    ue = cargar_configuracion(str(raiz / "config" / "configuracion_ue.yml"), con_secretos=False)
+    assert eeuu.get("lectura.finviz_directo") is True and eeuu.get("lectura.navegador_visible") is True
+    assert ue.get("lectura.finviz_directo") is False and ue.get("lectura.navegador_visible") is False

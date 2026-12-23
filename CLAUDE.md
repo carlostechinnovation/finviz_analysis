@@ -18,6 +18,9 @@ Python ni FastAPI, asi que para la web:
   a proposito (ver cabecera de esos ficheros).
 - **Sin backend ni base de datos**: toda la logica corre en el navegador; el
   acceso a Finviz y a SEC EDGAR se hace via el proxy publico `r.jina.ai`.
+  Excepcion: el proceso semanal sirve a la pagina las fichas de Finviz leidas
+  directamente con Playwright (`modulos/lector/finviz_directo.py`), en el
+  formato de Jina, sin cambiar `docs/`.
 - **Tests**: `node --test` (`npm test`, `tests/*.test.js`).
 - Las marcas `data-*` de la fila de puntos son una **interfaz publica**: las
   leen bolsa y el proceso semanal. No cambiarlas sin adaptar a sus lectores.

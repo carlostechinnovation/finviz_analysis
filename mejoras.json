@@ -1,6 +1,6 @@
 {
   "proyecto": "finviz_analysis",
-  "actualizado": "2026-12-21",
+  "actualizado": "2026-12-23",
   "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
   "leyenda": {
     "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
@@ -9,6 +9,27 @@
     "linea_base": "EE. UU.: ciclo semanal de unas 2.580 empresas del Russell 3000, unas 6 h (27-nov-2026: 2.565 con puntos, 5 h 54 min, 0 bloqueos); de 2 a 4 peticiones al proxy por empresa (ficha de Finviz y SEC EDGAR)."
   },
   "mejoras": [
+    {
+      "id": "FA-FINVIZ-DIRECTO",
+      "titulo": "Fichas de Finviz leídas directamente por el Chromium del proceso semanal, sin r.jina.ai",
+      "tipo": "capacidad",
+      "estado": "implementado pendiente de probar",
+      "fecha_estado": "2026-12-23",
+      "pendiente": [
+        "git pull en el servidor y lanzar a mano la tarea de EE. UU. (schtasks /run): comprobar en finvizanalysis.log la línea «Finviz directo: N ficha(s) servidas…» con 0 al proxy. Si Chromium con ventana no arranca como SYSTEM o recibe «HTTP 403 reto de Cloudflare», pasar la tarea al usuario del servidor con /it (planificacion/windows_planificacion.txt).",
+        "Cuando r.jina.ai no bloquee finviz.com, comparar campo a campo una docena de fichas por los dos caminos (el 22-dic no se pudo: Jina la tuvo bloqueada toda la noche). La vía directa ya dio 21 etiquetas y el sector en 12 de 12.",
+        "Ejecutar python -m pytest en el servidor: tests/test_red.py debe pasar por el camino del proceso semanal."
+      ],
+      "descripcion": "Petición de Carlos del 2026-12-22, después de que r.jina.ai bloqueara finviz.com para todos sus usuarios anónimos (cuatro bloqueos de una hora seguidos, de 19:40 a 04:35). La web no puede leer Finviz con fetch (Finviz no envía Access-Control-Allow-Origin), pero Playwright sí. El lector intercepta las peticiones de la página a r.jina.ai/https://finviz.com/**, descarga la ficha con el contexto del navegador y se la entrega en el formato de Jina, así que docs/ no cambia. La SEC sigue por Jina. Un fallo transitorio vuelve a la página para que reintente; cualquier otro fallo deja seguir la petición hacia Jina (respaldo). Hace falta Chromium con ventana, porque Cloudflare responde 403 a cualquier modo headless (Playwright, headless nuevo, Edge y Chrome, probados el 22-dic). No se disfraza el navegador. Se añade una prueba de humo con red (tests/test_red.py), activa por defecto. Antes ningún test tocaba la red, y el bloqueo no hizo fallar ninguno.",
+      "fundamento": "La fuente de datos es la misma ficha de Finviz: los puntos no cambian de definición. Solo se quita un intermediario que fallaba para todos a la vez. Detalle en diseno_informatico §6.2.",
+      "coste_implantacion": "Bajo: modulos/lector (finviz_directo.py y LectorPlaywright), config/*.yml, tests (test_finviz_directo.py, test_red.py y test_lector.py) y documentación.",
+      "impacto_estimado": {
+        "cobertura": "+100 % de las empresas durante un bloqueo de Jina a finviz.com (antes, 0 fichas); igual el resto del tiempo",
+        "peticiones_proxy": "−1 petición por empresa (la ficha); quedan las de la SEC",
+        "tiempo_calculo": "0: la cola de la página sigue en 18 peticiones/minuto; desaparecen las esperas de 16 min por bloqueo de Finviz",
+        "almacenamiento": "0"
+      }
+    },
     {
       "id": "FA-INFORME-NOMBRE-CORRELACION",
       "titulo": "Nombre de la empresa, buscador por nombre y correlación con título explícito y en colores",
