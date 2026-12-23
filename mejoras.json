@@ -142,6 +142,26 @@
       "notas": "2026-12-13: implementada. Web: ?mercado=ue (logica.js: parseaMercado), docs/yahoo_ue.js (lógica pura de Yahoo, ASCII), app.js con la interfaz FUENTE_FINVIZ / FUENTE_YAHOO_UE, docs/sectores_ue.csv (194 empresas; falta ML.PA, sin sector en el universo de bolsa). Proceso: config/configuracion_ue.yml (tabla solvencia_ue, C:\\finvizanalysis\\ue, logs finvizanalysis_ue*.log, umbral 16, máximo 25,01), rutas.prefijo_log, lectura.tickers_comprobacion, email.url_ficha y email.fuente_ficha; planificacion/run_solvencia_ue_auto.bat. Tests: tests/yahoo_ue.test.js y tests/test_modo_ue.py, sin red. Comprobado en vivo a través de r.jina.ai: SAP.DE 16,66 y ITX.MC 17,12 puntos; muestra de 27 empresas, 27 con ficha en 285 s, solo 4 con 16 puntos o más (dato para FA-UE-CALIBRACION). Hallazgos: (a) Yahoo no publica los fundamentales de ML.PA: con menos de 6 estadísticas clave con dato la empresa sale «sin ficha» en vez de con una puntuación engañosa; (b) la página de estadísticas clave devuelve a veces (20-33 %) una página de seguimiento de Yahoo: se reintenta. Pendiente para activarla: desplegar en el servidor, copiar indices_ue.csv, --comprobar con la configuración UE y crear la tarea (diseno_informatico.md §14.4 y §11). BOLSA-UE-FINVIZ (en bolsa) espera al menos un ciclo semanal UE válido."
     },
     {
+      "id": "FA-UE-PROXY",
+      "titulo": "Yahoo (modo UE) por el proxy propio, con r.jina.ai de respaldo, y ratios calculados con las series cuando la página de Yahoo los deja vacíos",
+      "tipo": "capacidad",
+      "estado": "implementado pendiente de probar",
+      "fecha_estado": "2026-12-23",
+      "pendiente": [
+        "Publicar la web y ejecutar python -m pytest tests/test_red.py: test_proxy_propio_da_las_estadisticas_de_yahoo y test_web_ue_con_el_proxy_propio deben pasar.",
+        "Vigilar en el panel de Cloudflare que no haya errores 1102 (límite de CPU) con la página de estadísticas (~930 KB)."
+      ],
+      "descripcion": "Petición de Carlos del 2026-12-23. r.jina.ai bloqueaba finance.yahoo.com una hora por el abuso de un tercero, y sin la página de estadísticas ninguna empresa UE tenía ficha. (1) El Worker admite ?yahoo=URL, solo para las tres direcciones de docs/yahoo_ue.js, y reduce la página de estadísticas de ~930 KB a ~2 KB. (2) La web pide Yahoo primero al Worker, como Finviz y la SEC. (3) Yahoo deja vacías las cuentas de muchas empresas en la página pero las publica en las series: los ratios que faltan se calculan con ellas (completaEstadisticasYahoo). En bancos y aseguradoras Debt/Eq sigue en N/A. ML.PA, que salía «sin ficha», ahora la tiene. Worker desplegado el 2026-12-23: Yahoo responde a la red de Cloudflare. Comprobado antes con el Worker en local: 39 de 40 empresas con ficha en 191 s, sin ninguna petición a Jina; ITX.MC 17,15 puntos (17,12 el 13-dic).",
+      "fundamento": "El mismo de FA-PROXY-PROPIO: cambia el intermediario, no la fuente. Los ratios calculados usan las definiciones contables habituales, con numerador y denominador de la misma fecha (diseno_funcional §10.2).",
+      "coste_implantacion": "Bajo: proxy/src/yahoo.mjs e index.mjs, docs/logica.js, yahoo_ue.js y app.js, tests y documentación.",
+      "impacto_estimado": {
+        "cobertura": "de 0 a casi todas las empresas UE durante un bloqueo de Jina; más de la mitad de la muestra del 23-dic habría salido sin ficha o casi sin ratios sin el cálculo con las series",
+        "peticiones_proxy": "ninguna a r.jina.ai mientras el Worker responda; 3 al Worker por empresa (unas 585 por ciclo)",
+        "tiempo_calculo": "de 33 a unos 12-24 min por ciclo UE",
+        "almacenamiento": "0"
+      }
+    },
+    {
       "id": "FA-UE-CALIBRACION",
       "titulo": "Revisar pesos, tramos y umbral de 16 puntos en la UE tras unos 8 ciclos",
       "tipo": "rigor",

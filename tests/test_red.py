@@ -4,11 +4,13 @@ defecto: si la fuente de datos falla, pytest tiene que fallar. Para
 desactivarla (p. ej. sin conexion): FINVIZ_TEST_RED=0. Para probar una web
 local antes de publicarla: FINVIZ_TEST_RED_URL=http://localhost:8000/.
 
-Tres comprobaciones, con los tickers de lectura.tickers_comprobacion:
-  - el proxy propio (proxy/, Cloudflare Worker) devuelve la ficha de Finviz;
+Comprobaciones con los tickers de lectura.tickers_comprobacion de EE. UU. y,
+las dos primeras, tambien con los de la UE (config/configuracion_ue.yml):
+  - el proxy propio (proxy/, Cloudflare Worker) devuelve la ficha de Finviz
+    (en la UE, las estadisticas clave de Yahoo);
   - la web, abierta como la abre el proceso semanal, da puntos, precio y
     dilucion de todos, con todas las fichas y todas las peticiones a SEC
-    EDGAR servidas por el proxy propio (la dilucion es obligatoria: falla si
+    EDGAR (en la UE, a Yahoo) servidas por el proxy propio (la dilucion es obligatoria: falla si
     queda "sin_datos", porque los tickers de comprobacion siempre la tienen);
   - el respaldo por r.jina.ai (?sin_proxy_propio) tambien. Falla mientras
     r.jina.ai bloquee finviz.com (p. ej. el 22-dic-2026): la web seguiria
@@ -18,6 +20,7 @@ import os
 import re
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -40,6 +43,11 @@ def url_proxy_propio() -> str:
 @pytest.fixture(scope="module")
 def config():
     return cargar_configuracion(con_secretos=False)
+
+
+@pytest.fixture(scope="module")
+def config_ue():
+    return cargar_configuracion(RAIZ / "config" / "configuracion_ue.yml", con_secretos=False)
 
 
 @pytest.fixture(scope="module")
@@ -83,6 +91,26 @@ def test_web_con_el_proxy_propio(config, web):
     sin_dilucion = {t: (p.dilucion, p.motivo) for t, p in lectura.puntuaciones.items()
                     if p.dilucion not in ("ok", "alerta")}
     assert not sin_dilucion, f"Sin dilucion de SEC EDGAR: {sin_dilucion}\n{lectura.log_pagina[-3000:]}"
+
+
+def test_proxy_propio_da_las_estadisticas_de_yahoo(config_ue):
+    for ticker in config_ue.get("lectura.tickers_comprobacion"):
+        objetivo = f"https://finance.yahoo.com/quote/{ticker}/key-statistics/"
+        peticion = urllib.request.Request(url_proxy_propio() + "?yahoo=" + quote(objetivo, safe=""),
+                                          headers={"User-Agent": "finviz_analysis-test_red/1.0"})
+        with urllib.request.urlopen(peticion, timeout=60) as r:
+            cuerpo = r.read().decode("utf-8")
+            assert r.status == 200 and r.headers.get("Access-Control-Allow-Origin") == "*"
+        assert cuerpo.startswith("Valuation Measures") and "| Market Cap |" in cuerpo, cuerpo[:500]
+
+
+def test_web_ue_con_el_proxy_propio(config_ue):
+    local = os.environ.get("FINVIZ_TEST_RED_URL")
+    web_ue = local.rstrip("/") + "/?mercado=ue" if local else config_ue.exigir("web.url")
+    tickers, lectura = _leer(config_ue, web_ue)
+    _exigir_completa(tickers, lectura)
+    assert "se pide a r.jina.ai" not in lectura.log_pagina, lectura.log_pagina[-3000:]
+    assert {p.dilucion for p in lectura.puntuaciones.values()} <= {"ok", "alerta"}, lectura.log_pagina[-3000:]
 
 
 def test_respaldo_por_jina(config, web):

@@ -9,10 +9,10 @@
    normal despues de logica.js y antes de app.js, y se puede "require()"
    desde tests/ gracias al guard de module.exports del final.
 
-   Tres peticiones por empresa, todas a traves de r.jina.ai:
+   Tres peticiones por empresa, por el proxy propio o, si falla, r.jina.ai:
      a) grafico diario de 5 anios (velas, precio y splits);
-     b) series de balance (deuda a largo plazo, fondos propios y acciones
-        ordinarias por trimestre y por anio);
+     b) series de balance y resultados (deuda, fondos propios, activo y
+        pasivo corrientes, acciones ordinarias, ingresos y beneficios);
      c) la pagina de estadisticas clave (Market Cap, P/E, margenes...).
 
    NOTA DE CODIFICACION: este fichero se mantiene en ASCII puro a proposito.
@@ -37,7 +37,15 @@ const URL_COTIZACION_YAHOO = "https://finance.yahoo.com/quote/";
 const CONCEPTOS_SERIES_YAHOO = [
     "LongTermDebtAndCapitalLeaseObligation", "LongTermDebt",
     "StockholdersEquity", "CommonStockEquity",
-    "OrdinarySharesNumber", "ShareIssued"
+    "OrdinarySharesNumber", "ShareIssued",
+    "TotalDebt", "CurrentAssets", "CurrentLiabilities"
+];
+// Series de resultados, para completar las estadisticas clave que falten
+// (completaEstadisticasYahoo). "trailing" = ultimos 12 meses. Yahoo sirve los
+// ingresos como OperatingRevenue: TotalRevenue no llega (2026-12-23).
+const TIPOS_RESULTADOS_YAHOO = [
+    "trailingOperatingRevenue", "trailingGrossProfit", "trailingOperatingIncome",
+    "quarterlyNetIncomeCommonStockholders"
 ];
 // Historia de las series: 3 anios bastan para comparar el ultimo dato con el
 // de hace uno (dilucion) aunque la empresa solo publique cuentas anuales.
@@ -53,7 +61,7 @@ function urlGraficoYahoo(ticker) {
 }
 
 /**
- * Series de balance de los ultimos ANIOS_SERIES_YAHOO anios (peticion b).
+ * Series de balance y resultados de los ultimos ANIOS_SERIES_YAHOO anios (peticion b).
  * @param {string} ticker Ticker de Yahoo.
  * @param {number} ahoraMs Instante actual en ms (inyectable en los tests).
  * @returns {string} URL.
@@ -61,6 +69,7 @@ function urlGraficoYahoo(ticker) {
 function urlSeriesYahoo(ticker, ahoraMs) {
     const tipos = [];
     for (const c of CONCEPTOS_SERIES_YAHOO) tipos.push("quarterly" + c, "annual" + c);
+    tipos.push(...TIPOS_RESULTADOS_YAHOO);
     const fin = Math.floor(ahoraMs / 1000) + 86400;
     const inicio = fin - Math.round(ANIOS_SERIES_YAHOO * 365.25 * 86400);
     return URL_SERIES_YAHOO + encodeURIComponent(ticker) + "?type=" + tipos.join(",") +
@@ -204,10 +213,10 @@ const ETIQUETAS_ESTADISTICAS_YAHOO = [
 // de 15, SAP.DE y SAN.MC traen las 15 (2026-12-13). Menos es un cambio de
 // formato de Yahoo o una pagina incompleta: se reintenta.
 const MIN_ESTADISTICAS_YAHOO = 8;
-// Minimo de estadisticas CON dato (no "--"). Yahoo no publica los
-// fundamentales de algunas empresas: ML.PA (Michelin) solo trae Market Cap y
-// P/E (2026-12-13). Puntuarla con todo N/A daria unos puntos falsos (2,76),
-// asi que se trata como "sin ficha", que no se guarda (como en EE. UU.). Un
+// Minimo de estadisticas CON dato (no "--"), despues de completar con las
+// series las que falten (completaEstadisticasYahoo). Puntuar una empresa con
+// casi todo N/A daria unos puntos falsos (ML.PA, 2,76 el 2026-12-13), asi que
+// por debajo se trata como "sin ficha", que no se guarda (como en EE. UU.). Un
 // banco, sin Current Ratio ni Debt/Eq, trae 11 (SAN.MC).
 const MIN_FUNDAMENTALES_YAHOO = 6;
 // Valor: "--" (sin dato), "N/A" o un numero con signo, sufijo K/M/B/T y %.
@@ -385,6 +394,15 @@ function _yahoo(est, etiqueta) {
 }
 
 /**
+ * Punto mas reciente de una serie.
+ * @param {Array<{end:string, val:number}>|undefined} puntos Serie.
+ * @returns {{end:string, val:number}|null} Ultimo punto, o null si esta vacia.
+ */
+function ultimoPunto(puntos) {
+    return puntos && puntos.length ? puntos.reduce((a, b) => (b.end > a.end ? b : a)) : null;
+}
+
+/**
  * Ultimo punto (por fecha) de las series dadas, la primera que tenga datos:
  * se prueban por orden los conceptos y, en cada uno, trimestral y anual juntos.
  * @param {Object} series Salida de seriesYahoo.
@@ -393,9 +411,8 @@ function _yahoo(est, etiqueta) {
  */
 function ultimoSaldo(series, conceptos) {
     for (const c of conceptos) {
-        const puntos = (series["quarterly" + c] || []).concat(series["annual" + c] || []);
-        if (!puntos.length) continue;
-        return puntos.reduce((a, b) => (b.end > a.end ? b : a));
+        const ultimo = ultimoPunto((series["quarterly" + c] || []).concat(series["annual" + c] || []));
+        if (ultimo) return ultimo;
     }
     return null;
 }
@@ -412,6 +429,83 @@ function deudaLargoPlazoSobreFondos(series) {
     const fondos = ultimoSaldo(series, ["StockholdersEquity", "CommonStockEquity"]);
     if (!deuda || !fondos || fondos.val === 0) return NaN;
     return deuda.val / fondos.val;
+}
+
+/**
+ * Cociente de dos series en la fecha mas reciente en la que estan las dos.
+ * @param {Object} series Salida de seriesYahoo.
+ * @param {string[]} numerador Tipos de serie, juntos (p. ej. trimestral y anual).
+ * @param {string[]} denominador Tipos de serie.
+ * @returns {number} Cociente, o NaN sin fecha comun o con denominador 0.
+ */
+function cocienteMismaFecha(series, numerador, denominador) {
+    const puntos = (tipos) => tipos.reduce((l, t) => l.concat(series[t] || []), []);
+    const divisores = new Map(puntos(denominador).map(p => [p.end, p.val]));
+    const comunes = puntos(numerador).filter(p => divisores.has(p.end));
+    const ultimo = ultimoPunto(comunes);
+    if (!ultimo) return NaN;
+    const divisor = divisores.get(ultimo.end);
+    return divisor === 0 ? NaN : ultimo.val / divisor;
+}
+
+// Margen, en dias, para dar por "mismo trimestre del anio anterior" a otro cierre.
+const TOLERANCIA_INTERANUAL_DIAS = 20;
+
+/**
+ * Crecimiento interanual (%) del beneficio del ultimo trimestre. Con un
+ * beneficio anterior nulo o negativo el porcentaje no tiene sentido: NaN.
+ * @param {Object} series Salida de seriesYahoo.
+ * @returns {number} Porcentaje, o NaN.
+ */
+function crecimientoBeneficioPct(series) {
+    const puntos = series["quarterlyNetIncomeCommonStockholders"] || [];
+    const ultimo = ultimoPunto(puntos);
+    if (!ultimo) return NaN;
+    const previo = puntos.find(p => Math.abs(
+        (Date.parse(ultimo.end) - Date.parse(p.end)) / 86400000 - 365.25) <= TOLERANCIA_INTERANUAL_DIAS);
+    return previo && previo.val > 0 ? 100 * (ultimo.val / previo.val - 1) : NaN;
+}
+
+/**
+ * Completa con las series las estadisticas clave que Yahoo deja sin dato.
+ * Yahoo publica las cuentas de algunas empresas en las series y no en la
+ * pagina (ITX.MC el 2026-12-23, ML.PA). Lo que la pagina trae no se toca. No
+ * se calculan los que cruzan cotizacion y cuentas (P/S, EV/Sales): algunas
+ * empresas publican sus cuentas en otra divisa.
+ * @param {Object<string,string>} est Salida de extraeEstadisticasYahoo.
+ * @param {Object} series Salida de seriesYahoo.
+ * @returns {{est:Object<string,string>, calculadas:string[]}} Copia completada
+ *     y etiquetas calculadas.
+ */
+function completaEstadisticasYahoo(est, series) {
+    const completa = Object.assign({}, est), calculadas = [];
+    const pon = (etiqueta, texto) => {
+        if (texto === undefined || _yahoo(est, etiqueta) !== undefined) return;
+        completa[etiqueta] = texto;
+        calculadas.push(etiqueta);
+    };
+    const balance = (c) => ["quarterly" + c, "annual" + c];
+    pon("Operating Margin (ttm)",
+        _texto(100 * cocienteMismaFecha(series, ["trailingOperatingIncome"], ["trailingOperatingRevenue"]), "%"));
+    // Las dos de la misma fuente: mezclar pagina y series falsearia el margen bruto.
+    const ingresos = ultimoPunto(series["trailingOperatingRevenue"]);
+    const bruto = ultimoPunto(series["trailingGrossProfit"]);
+    if (_yahoo(est, "Revenue (ttm)") === undefined && _yahoo(est, "Gross Profit (ttm)") === undefined) {
+        if (ingresos) pon("Revenue (ttm)", String(ingresos.val));
+        if (ingresos && bruto && bruto.end === ingresos.end) pon("Gross Profit (ttm)", String(bruto.val));
+    }
+    pon("Quarterly Earnings Growth (yoy)", _texto(crecimientoBeneficioPct(series), "%"));
+    // Bancos y aseguradoras no separan el pasivo corriente, y Yahoo no les da
+    // Debt/Equity: sigue sin dato, para que su puntuacion no cambie.
+    if (ultimoSaldo(series, ["CurrentLiabilities"])) {
+        pon("Total Debt/Equity (mrq)",
+            _texto(100 * cocienteMismaFecha(series, balance("TotalDebt"), balance("StockholdersEquity")), "%"));
+    }
+    pon("Current Ratio (mrq)",
+        _texto(cocienteMismaFecha(series, balance("CurrentAssets"), balance("CurrentLiabilities"))));
+    pon("Book Value Per Share (mrq)",
+        _texto(cocienteMismaFecha(series, balance("StockholdersEquity"), balance("OrdinarySharesNumber"))));
+    return { est: completa, calculadas: calculadas };
 }
 
 /**
@@ -559,8 +653,8 @@ function parseaSectoresUE(texto) {
 
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
-        URL_GRAFICO_YAHOO, URL_SERIES_YAHOO, URL_COTIZACION_YAHOO, CONCEPTOS_SERIES_YAHOO, ANIOS_SERIES_YAHOO,
-        urlGraficoYahoo, urlSeriesYahoo, urlEstadisticasYahoo, urlFichaYahoo,
+        URL_GRAFICO_YAHOO, URL_SERIES_YAHOO, URL_COTIZACION_YAHOO, CONCEPTOS_SERIES_YAHOO, TIPOS_RESULTADOS_YAHOO,
+        ANIOS_SERIES_YAHOO, urlGraficoYahoo, urlSeriesYahoo, urlEstadisticasYahoo, urlFichaYahoo,
         errorGraficoYahoo, velasYahoo, splitsYahoo, seriesYahoo,
         esPaginaEstadisticasYahoo, ETIQUETAS_ESTADISTICAS_YAHOO, MIN_ESTADISTICAS_YAHOO, extraeEstadisticasYahoo,
         MIN_FUNDAMENTALES_YAHOO, cuentaEstadisticasConDato,
@@ -568,7 +662,8 @@ if (typeof module !== "undefined" && module.exports) {
         SESIONES_SMA20, SESIONES_RSI, SESIONES_ATR, SESIONES_VOLUMEN_MEDIO, SESIONES_52_SEMANAS,
         SESIONES_MEDIO_ANIO, SESIONES_3_ANIOS,
         distanciaMediaPct, rsiWilder, atrMedio, volumenRelativo, rentabilidadSesionesPct, minimoSesiones,
-        ultimoSaldo, deudaLargoPlazoSobreFondos, margenBrutoPct, fichaYahoo,
+        ultimoPunto, ultimoSaldo, deudaLargoPlazoSobreFondos, margenBrutoPct, fichaYahoo,
+        cocienteMismaFecha, crecimientoBeneficioPct, completaEstadisticasYahoo,
         accionesAjustadas, dilucionYahoo,
         FICHERO_SECTORES_UE, parseaSectoresUE
     };

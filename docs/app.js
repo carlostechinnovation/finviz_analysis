@@ -15,8 +15,8 @@
    logica.js) se precargan marcadas esas casillas de "Excluir sectores": las
    empresas de esos sectores no salen en la tabla.
 
-   Las fichas de Finviz y los datos de SEC EDGAR se piden primero al proxy
-   propio (proxy/, un Cloudflare Worker) y, si no los da, a r.jina.ai;
+   Las fichas de Finviz y los datos de SEC EDGAR (o los de Yahoo, en el modo
+   UE) se piden primero al proxy propio (proxy/, un Cloudflare Worker) y, si no los da, a r.jina.ai;
    ?sin_proxy_propio lo salta (ver seccion 5b de logica.js).
 
    La ficha y la dilucion de cada empresa se guardan en localStorage y se
@@ -203,7 +203,7 @@ const limitadorProxy = creaLimitador(PROXY_MAX_POR_MINUTO, PROXY_VENTANA_MS, PRO
 // r.jina.ai; de una en una, con una espera aleatoria de 0,8 a 2 s entre peticiones.
 const limitadorPropio = creaLimitador(PROXY_PROPIO_MAX_POR_MINUTO, PROXY_VENTANA_MS, PROXY_PROPIO_MAX_SIMULTANEAS,
                                       null, { minMs: PROXY_PROPIO_ESPERA_MIN_MS, maxMs: PROXY_PROPIO_ESPERA_MAX_MS });
-const usarProxyPropio = usaProxyPropio(parametrosURL, esMercadoUE);
+const usarProxyPropio = usaProxyPropio(parametrosURL);
 
 /**
  * URL del proxy CORS para una URL de destino.
@@ -639,8 +639,8 @@ function validaGraficoYahoo(cuerpo) {
 
 /**
  * Valida la pagina de estadisticas clave. La pagina de seguimiento que Yahoo
- * devuelve a veces en su lugar es transitoria: se reintenta. Una empresa de
- * la que Yahoo no publica fundamentales es definitiva (sin ficha).
+ * devuelve a veces en su lugar es transitoria: se reintenta. Si la pagina es
+ * buena pero trae pocos datos, decide descargaFichaYahoo con las series.
  * @param {string} cuerpo Respuesta del proxy.
  * @returns {{motivo:string, definitivo?:boolean}|null} null si sirve.
  */
@@ -655,12 +655,28 @@ function validaEstadisticasYahoo(cuerpo) {
     if (n < MIN_ESTADISTICAS_YAHOO) {
         return { motivo: "solo " + n + " estadisticas clave reconocidas (" + cuerpo.length + " bytes)" };
     }
-    const conDato = cuentaEstadisticasConDato(est);
-    if (conDato < MIN_FUNDAMENTALES_YAHOO) {
-        return { motivo: "Yahoo no publica los fundamentales de la empresa (" + conDato +
-                         " de " + n + " estadisticas clave con dato)", definitivo: true };
-    }
     return null;
+}
+
+/**
+ * Pide una URL de Yahoo al proxy propio y, si falla, a r.jina.ai. Un 404 o un
+ * ticker que Yahoo no conoce son definitivos: no se insiste en r.jina.ai.
+ * @param {string} objetivo URL de Yahoo.
+ * @param {string} etiqueta Prefijo para el log.
+ * @param {Function} valida Validador de la respuesta.
+ * @param {Set<string>} vias Donde se anota por donde llego.
+ * @param {function(string)} [alFallar] Recibe el motivo si falla.
+ * @returns {Promise<string|null>} Texto valido, o null.
+ */
+async function pideYahoo(objetivo, etiqueta, valida, vias, alFallar) {
+    let noExiste = false;
+    const { texto, via } = await pideConRespaldo(objetivo, etiqueta, PRIORIDAD_FINVIZ, (cuerpo) => {
+        const fallo = valida(cuerpo);
+        noExiste = !!(fallo && fallo.definitivo);
+        return fallo;
+    }, { urlPropia: urlProxyPropioYahoo(objetivo), noExiste: () => noExiste, alFallar: alFallar });
+    if (texto !== null) vias.add(via);
+    return texto;
 }
 
 /**
@@ -668,17 +684,19 @@ function validaEstadisticasYahoo(cuerpo) {
  * @param {string} ticker Ticker de Yahoo.
  * @param {function(string)} [alFallar] Recibe el motivo si falla (solo el
  *     del primer llamante, que es quien lanza la peticion).
- * @returns {{grafico:Promise<Object|null>, series:Promise<Object|null>}} JSON o null.
+ * @returns {{grafico:Promise<Object|null>, series:Promise<Object|null>, vias:Set<string>}}
+ *     JSON o null, y por donde llegaron.
  */
 function datosCompartidosYahoo(ticker, alFallar) {
     if (!memoYahoo.has(ticker)) {
-        const opciones = { alFallar: alFallar };
+        const vias = new Set();
         const json = (texto) => texto === null ? null : extraeJSON(texto);
         memoYahoo.set(ticker, {
-            grafico: pideAlProxy(urlGraficoYahoo(ticker), ticker + " grafico", PRIORIDAD_FINVIZ,
-                validaGraficoYahoo, opciones).then(json),
-            series: pideAlProxy(urlSeriesYahoo(ticker, Date.now()), ticker + " balance", PRIORIDAD_FINVIZ,
-                validaJSONYahoo, opciones).then(json)
+            vias: vias,
+            grafico: pideYahoo(urlGraficoYahoo(ticker), ticker + " grafico",
+                validaGraficoYahoo, vias, alFallar).then(json),
+            series: pideYahoo(urlSeriesYahoo(ticker, Date.now()), ticker + " balance",
+                validaJSONYahoo, vias, alFallar).then(json)
         });
     }
     return memoYahoo.get(ticker);
@@ -720,18 +738,32 @@ async function descargaFichaYahoo(ticker) {
     if (!grafico) return null;
     const [series, textoEst] = await Promise.all([
         compartidos.series,
-        pideAlProxy(urlEstadisticasYahoo(ticker), ticker + " estadisticas", PRIORIDAD_FINVIZ,
-            validaEstadisticasYahoo, { alFallar: alFallar })
+        pideYahoo(urlEstadisticasYahoo(ticker), ticker + " estadisticas",
+            validaEstadisticasYahoo, compartidos.vias, alFallar)
     ]);
     if (!series) {
         motivosFalloFinviz[ticker] = motivosFalloFinviz[ticker] || "sin series de balance de Yahoo";
         return null;
     }
     if (textoEst === null) return null;
-    const datos = fichaYahoo(velasYahoo(grafico), seriesYahoo(series), extraeEstadisticasYahoo(textoEst));
+    const seriesPorTipo = seriesYahoo(series);
+    const { est, calculadas } = completaEstadisticasYahoo(extraeEstadisticasYahoo(textoEst), seriesPorTipo);
+    const conDato = cuentaEstadisticasConDato(est);
+    if (conDato < MIN_FUNDAMENTALES_YAHOO) {
+        alFallar("Yahoo no publica los fundamentales de la empresa (" + conDato + " de " +
+                 ETIQUETAS_ESTADISTICAS_YAHOO.length + " estadisticas clave con dato)");
+        logMsg("  [" + ticker + "] [FALLO] " + motivosFalloFinviz[ticker]);
+        return null;
+    }
+    if (calculadas.length) {
+        logMsg("  [" + ticker + "] Yahoo no publica " + calculadas.length +
+               " estadisticas clave; calculadas con sus series: " + calculadas.join(", "));
+    }
+    const datos = fichaYahoo(velasYahoo(grafico), seriesPorTipo, est);
     const validos = cuentaConocidos(datos);
     const sector = (await cargaSectoresUE())[ticker.toUpperCase()] || null;
-    logMsg("  [" + ticker + "] [OK] " + validos + " campos reconocidos; sector: " +
+    logMsg("  [" + ticker + "] [OK] " + validos + " campos reconocidos (" +
+           Array.from(compartidos.vias).join(" y ") + "); sector: " +
            (sector ? nombreSector(sector) : "(desconocido)"));
     return { datos: datos, validos: validos, sector: sector };
 }
@@ -774,6 +806,7 @@ async function compruebaDilucionYahoo(ticker) {
    ------------------------------------------------------------------------- */
 const FUENTE_FINVIZ = {
     nombres: { [CACHE_FICHA]: "ficha de Finviz", [CACHE_DILUCION]: "dilucion de SEC EDGAR" },
+    origenes: "fichas de Finviz y SEC EDGAR",
     prefijoCache: "",
     etiquetaDilucion: "Diluci\u00f3n en 1 a\u00f1o (SEC EDGAR)",
     descripcionSector: "Sector de Finviz (ver \"Excluir sectores\")",
@@ -786,6 +819,7 @@ const FUENTE_FINVIZ = {
 
 const FUENTE_YAHOO_UE = {
     nombres: { [CACHE_FICHA]: "ficha de Yahoo", [CACHE_DILUCION]: "dilucion de Yahoo" },
+    origenes: "fichas y dilucion de Yahoo",
     prefijoCache: MERCADO_UE + "|",
     etiquetaDilucion: "Diluci\u00f3n en 1 a\u00f1o (acciones ordinarias, Yahoo)",
     descripcionSector: "Sector (tabla del universo UE; ver \"Excluir sectores\")",
@@ -1285,10 +1319,10 @@ function anunciaComparacion(tickers, filtros) {
         return;
     }
     if (usarProxyPropio) {
-        // Fichas y SEC por la cola del proxy propio: de una en una, con 0,8-2 s de espera aleatoria.
+        // Todo por la cola del proxy propio: de una en una, con 0,8-2 s de espera aleatoria.
         const m = minutosProxyPropio(p);
-        logMsg("Tiempo estimado: entre " + m.min + " y " + m.max + " minuto(s): fichas de Finviz y SEC " +
-               "EDGAR por el proxy propio, de una en una y con una espera aleatoria de " +
+        logMsg("Tiempo estimado: entre " + m.min + " y " + m.max + " minuto(s): " + FUENTE.origenes +
+               " por el proxy propio, de una en una y con una espera aleatoria de " +
                (PROXY_PROPIO_ESPERA_MIN_MS / 1000) + " a " + (PROXY_PROPIO_ESPERA_MAX_MS / 1000) +
                " s entre peticiones. Las fichas van primero.");
         return;

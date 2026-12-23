@@ -4,13 +4,16 @@
                         y el sector (ficha.mjs);
      GET /?sec=URL   -> JSON de SEC EDGAR, solo para las URL de
                         URL_SEC_PERMITIDAS (ficha.mjs), con el contacto del
-                        secreto SEC_USER_AGENT (wrangler secret put).
+                        secreto SEC_USER_AGENT (wrangler secret put);
+     GET /?yahoo=URL -> datos de Yahoo del modo UE, solo para las tres
+                        direcciones de urlYahooPermitida (yahoo.mjs).
    No sirve de proxy para ninguna otra web. Despliegue: proxy/wrangler.toml y
    diseno_informatico.md SS1.
    NOTA DE CODIFICACION: ASCII puro.
    ========================================================================= */
 import { CABECERAS, URL_FICHA_FINVIZ, USER_AGENT, normalizaTicker, respuestaFicha,
          respuestaSec, urlSecPermitida } from "./ficha.mjs";
+import { respuestaYahoo, urlYahooPermitida } from "./yahoo.mjs";
 
 const CABECERAS_JSON = { ...CABECERAS, "Content-Type": "application/json; charset=utf-8" };
 
@@ -56,6 +59,20 @@ async function sec(url, env) {
     }
 }
 
+/**
+ * Grafico, series o estadisticas clave de Yahoo de una URL permitida.
+ * @param {string} url URL validada.
+ * @returns {Promise<Response>} Respuesta.
+ */
+async function yahoo(url) {
+    try {
+        const resp = await fetch(url, { headers: { "User-Agent": USER_AGENT }, redirect: "follow" });
+        return responde(respuestaYahoo(url, resp.status, await resp.text()));
+    } catch (e) {
+        return responde({ status: 503, cuerpo: "No se pudo contactar con Yahoo: " + (e && e.message) });
+    }
+}
+
 export default {
     async fetch(request, env) {
         if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CABECERAS });
@@ -65,7 +82,11 @@ export default {
             const url = urlSecPermitida(parametros.get("sec"));
             return url ? sec(url, env) : responde({ status: 400, cuerpo: "URL de la SEC no permitida" });
         }
+        if (parametros.has("yahoo")) {
+            const url = urlYahooPermitida(parametros.get("yahoo"));
+            return url ? yahoo(url) : responde({ status: 400, cuerpo: "URL de Yahoo no permitida" });
+        }
         const ticker = normalizaTicker(parametros.get("t"));
-        return ticker ? ficha(ticker) : responde({ status: 400, cuerpo: "Usa ?t=TICKER o ?sec=URL" });
+        return ticker ? ficha(ticker) : responde({ status: 400, cuerpo: "Usa ?t=TICKER, ?sec=URL o ?yahoo=URL" });
     }
 };

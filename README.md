@@ -2,7 +2,7 @@
 
 Aplicación web estática (HTML + JavaScript, sin backend) que coge **uno o varios tickers** y **la URL de un screener de Finviz**, descarga la ficha de cada empresa y muestra, criterio a criterio, **cuáles cumple y cuáles no** — con una columna por empresa para poder compararlas de un vistazo. Incluye además una alerta independiente de **dilución fuerte** (aumento agresivo de acciones en circulación) basada en datos oficiales de SEC EDGAR, no solo en Finviz.
 
-> ⚠️ **Proyecto educativo.** No es asesoramiento financiero ni una recomendación de inversión. Los datos proceden de [finviz.com](https://finviz.com) y de [SEC EDGAR](https://www.sec.gov/edgar) a través de un proxy propio (un Cloudflare Worker gratuito, en `proxy/`) y de proxies públicos de terceros y pueden estar incompletos, retrasados o ser erróneos. Úsalo para aprender cómo funcionan los filtros de un screener, no para operar con dinero real.
+> ⚠️ **Proyecto educativo.** No es asesoramiento financiero ni una recomendación de inversión. Los datos proceden de [finviz.com](https://finviz.com), de [SEC EDGAR](https://www.sec.gov/edgar) y, en el modo UE, de Yahoo Finance, a través de un proxy propio (un Cloudflare Worker gratuito, en `proxy/`) y de proxies públicos de terceros y pueden estar incompletos, retrasados o ser erróneos. Úsalo para aprender cómo funcionan los filtros de un screener, no para operar con dinero real.
 
 ## Documentación
 

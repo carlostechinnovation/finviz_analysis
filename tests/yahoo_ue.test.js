@@ -82,6 +82,7 @@ test("URLs de Yahoo: grafico de 5 anios con splits, series de balance y estadist
     for (const c of Y.CONCEPTOS_SERIES_YAHOO) {
         assert.ok(url.includes("quarterly" + c) && url.includes("annual" + c), c);
     }
+    for (const t of Y.TIPOS_RESULTADOS_YAHOO) assert.ok(url.includes(t), t);
     const p1 = Number(/period1=(\d+)/.exec(url)[1]), p2 = Number(/period2=(\d+)/.exec(url)[1]);
     assert.equal(p2, ahora / 1000 + 86400);
     assert.ok(Math.abs((p2 - p1) / (365.25 * 86400) - Y.ANIOS_SERIES_YAHOO) < 0.01);
@@ -309,7 +310,7 @@ test("index.html y app.js: yahoo_ue.js entre logica.js y app.js, y fuente elegid
     assert.equal((app.match(/function celdaPuntos\(/g) || []).length, 1);
 });
 
-test("cuentaEstadisticasConDato: una empresa sin fundamentales en Yahoo (ML.PA) no llega al minimo", () => {
+test("cuentaEstadisticasConDato: una pagina casi sin datos (ML.PA) no llega al minimo sin las series", () => {
     assert.equal(Y.cuentaEstadisticasConDato(Y.extraeEstadisticasYahoo(ESTADISTICAS)),
                  Y.ETIQUETAS_ESTADISTICAS_YAHOO.length - 1);           // todas menos Short Float
     const michelin = "| Market Cap | 21.37B |\n| Trailing P/E | 14.26 |\n| Forward P/E | -- |\n" +
@@ -321,4 +322,63 @@ test("cuentaEstadisticasConDato: una empresa sin fundamentales en Yahoo (ML.PA) 
     assert.ok(Y.cuentaEstadisticasConDato(est) < Y.MIN_FUNDAMENTALES_YAHOO);
     const app = fs.readFileSync(path.join(DOCS, "app.js"), "utf8");
     assert.match(app, /conDato < MIN_FUNDAMENTALES_YAHOO/);
+});
+
+// Cuentas de una empresa que Yahoo publica en las series y no en la pagina (ITX.MC, 2026-12-23); valores inventados.
+const SERIES_COMPLETAS = {
+    trailingOperatingRevenue: [["2025-07-31", 900], ["2026-07-31", 1000]],
+    trailingGrossProfit: [["2026-07-31", 580]],
+    trailingOperatingIncome: [["2025-07-31", 500], ["2026-07-31", 200]],
+    quarterlyNetIncomeCommonStockholders: [["2025-07-31", 100], ["2026-04-30", 90], ["2026-07-31", 107]],
+    quarterlyTotalDebt: [["2026-07-31", 60]], annualTotalDebt: [["2026-01-31", 50]],
+    quarterlyStockholdersEquity: [["2026-07-31", 200]],
+    quarterlyCurrentAssets: [["2026-07-31", 150]], quarterlyCurrentLiabilities: [["2026-07-31", 100]],
+    quarterlyOrdinarySharesNumber: [["2026-07-31", 50]]
+};
+
+test("completaEstadisticasYahoo: calcula con las series lo que la pagina deja en '--'", () => {
+    const est = { "Market Cap": "184.28B", "Trailing P/E": "27.92", "Forward P/E": "25.17", "Price/Sales": "4.35",
+        "Enterprise Value/Revenue": "4.22", "Operating Margin (ttm)": "--", "Revenue (ttm)": "--",
+        "Gross Profit (ttm)": "--", "Quarterly Earnings Growth (yoy)": "--", "Total Debt/Equity (mrq)": "--",
+        "Current Ratio (mrq)": "--", "Book Value Per Share (mrq)": "--", "% Held by Institutions": "--", "Float": "--" };
+    const r = Y.completaEstadisticasYahoo(est, Y.seriesYahoo(respuestaSeries(SERIES_COMPLETAS)));
+    assert.equal(r.est["Operating Margin (ttm)"], "20.00%");       // la fecha mas reciente, no la de 2025
+    assert.equal(r.est["Quarterly Earnings Growth (yoy)"], "7.00%");
+    assert.equal(r.est["Total Debt/Equity (mrq)"], "30.00%");
+    assert.equal(r.est["Current Ratio (mrq)"], "1.50");
+    assert.equal(r.est["Book Value Per Share (mrq)"], "4.00");
+    assert.equal(Y.margenBrutoPct(r.est).toFixed(2), "58.00");
+    assert.equal(r.est["Float"], "--");                            // no hay serie: sigue sin dato
+    assert.equal(r.calculadas.length, 7);
+    assert.equal(est["Current Ratio (mrq)"], "--");                // no toca la entrada
+    assert.ok(Y.cuentaEstadisticasConDato(est) < Y.MIN_FUNDAMENTALES_YAHOO);
+    assert.ok(Y.cuentaEstadisticasConDato(r.est) >= Y.MIN_FUNDAMENTALES_YAHOO);
+});
+
+test("completaEstadisticasYahoo: lo que publica Yahoo manda, y sin series no inventa", () => {
+    const est = Y.extraeEstadisticasYahoo(ESTADISTICAS);
+    const r = Y.completaEstadisticasYahoo(est, Y.seriesYahoo(respuestaSeries(SERIES_COMPLETAS)));
+    assert.deepEqual(r, { est: est, calculadas: [] });
+    assert.deepEqual(Y.completaEstadisticasYahoo({ "Float": "--" }, {}), { est: { "Float": "--" }, calculadas: [] });
+});
+
+test("completaEstadisticasYahoo: un banco (sin pasivo corriente) sigue sin Debt/Equity", () => {
+    const banco = Object.assign({}, SERIES_COMPLETAS);
+    delete banco.quarterlyCurrentAssets;
+    delete banco.quarterlyCurrentLiabilities;
+    const r = Y.completaEstadisticasYahoo({ "Total Debt/Equity (mrq)": "--" }, Y.seriesYahoo(respuestaSeries(banco)));
+    assert.equal(r.est["Total Debt/Equity (mrq)"], "--");
+    assert.equal(r.est["Current Ratio (mrq)"], undefined);
+    assert.equal(r.est["Book Value Per Share (mrq)"], "4.00");
+});
+
+test("series: cocientes en la misma fecha y crecimiento solo sobre un beneficio positivo", () => {
+    const s = Y.seriesYahoo(respuestaSeries({
+        quarterlyCurrentAssets: [["2026-06-30", 300], ["2026-09-30", 999]], annualCurrentLiabilities: [["2026-06-30", 200]],
+        quarterlyNetIncomeCommonStockholders: [["2025-09-30", -5], ["2026-09-30", 10]]
+    }));
+    assert.equal(Y.cocienteMismaFecha(s, ["quarterlyCurrentAssets"], ["annualCurrentLiabilities"]), 1.5);
+    assert.ok(isNaN(Y.cocienteMismaFecha(s, ["quarterlyCurrentAssets"], ["noExiste"])));
+    assert.ok(isNaN(Y.crecimientoBeneficioPct(s)));
+    assert.ok(isNaN(Y.crecimientoBeneficioPct({})));
 });

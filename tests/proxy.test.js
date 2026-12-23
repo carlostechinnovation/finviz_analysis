@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const L = require("../docs/logica.js");
+const Y = require("../docs/yahoo_ue.js");
 
 const carga = (f) => import(pathToFileURL(path.join(__dirname, "..", "proxy", "src", f)).href);
 
@@ -105,9 +106,11 @@ test("proxy: el manejador solo pide fichas de Finviz y responde con CORS", async
 test("logica: URL del proxy propio y cuando se usa", () => {
     assert.ok(L.URL_PROXY_PROPIO.startsWith("https://") && L.URL_PROXY_PROPIO.endsWith(".workers.dev/"));
     assert.equal(L.urlProxyPropio("BRK-B"), L.URL_PROXY_PROPIO + "?t=BRK-B");
-    assert.equal(L.usaProxyPropio(new URLSearchParams("tickers=AAPL"), false), true);
-    assert.equal(L.usaProxyPropio(new URLSearchParams("tickers=AAPL&" + L.PARAM_SIN_PROXY_PROPIO), false), false);
-    assert.equal(L.usaProxyPropio(new URLSearchParams("mercado=ue"), true), false);   // la UE no usa Finviz
+    assert.equal(L.usaProxyPropio(new URLSearchParams("tickers=AAPL")), true);
+    assert.equal(L.usaProxyPropio(new URLSearchParams("tickers=AAPL&" + L.PARAM_SIN_PROXY_PROPIO)), false);
+    assert.equal(L.usaProxyPropio(new URLSearchParams("mercado=ue")), true);          // tambien Yahoo
+    const url = Y.urlEstadisticasYahoo("SAP.DE");
+    assert.equal(L.urlProxyPropioYahoo(url), L.URL_PROXY_PROPIO + "?yahoo=" + encodeURIComponent(url));
 });
 
 test("logica: el proxy propio va a una ficha por segundo como mucho y minutosEstimados admite su ritmo", () => {
@@ -190,4 +193,77 @@ test("proxy: el manejador de la SEC usa el secreto SEC_USER_AGENT y nunca lo dev
                                     { SEC_USER_AGENT: "x" });
     assert.equal(mala.status, 400);
     assert.equal(pedidas.length, 1);
+});
+
+// Pagina de estadisticas clave con el marcado de Yahoo (comprobado el 2026-12-23), valores inventados.
+const HTML_ESTADISTICAS = "<html><title>Empresa Valuation Measures &amp; Financial Statistics</title><table><thead><tr>" +
+    "<th></th><th>Current</th></tr></thead><tbody>" +
+    "<tr class=\"yf-1\"><td class=\"yf-1\">Market Cap</td> <td class=\"yf-1\">21.50B </td><td>20.00B</td></tr>" +
+    "<tr><td>Trailing P/E</td><td>14.20</td><td>15.00</td></tr>" +
+    "<tr><td>Forward P/E</td><td>11.50</td></tr><tr><td>Price/Sales</td><td>2.40</td></tr></tbody></table>" +
+    "<section><table><tr><td>Operating Margin  (ttm)</td><td>18.50%</td></tr>" +
+    "<tr><td>Current Ratio  (mrq)</td><td>--</td></tr></table></section>" +
+    "<table><tr><td>Float <sup>8</sup></td><td>450.5M</td></tr>" +
+    "<tr><td>Short % of Float <sup>4</sup></td><td>--</td></tr></table></html>";
+
+test("proxy: docs/yahoo_ue.js lee las estadisticas clave convertidas por el Worker", async () => {
+    const { estadisticasATexto } = await carga("yahoo.mjs");
+    const texto = estadisticasATexto(HTML_ESTADISTICAS);
+    assert.equal(Y.esPaginaEstadisticasYahoo(texto), true);
+    assert.deepEqual(Y.extraeEstadisticasYahoo(texto), {
+        "Market Cap": "21.50B", "Trailing P/E": "14.20", "Forward P/E": "11.50", "Price/Sales": "2.40",
+        "Operating Margin (ttm)": "18.50%", "Current Ratio (mrq)": "--", "Float": "450.5M", "Short % of Float": "--"
+    });
+    assert.equal(estadisticasATexto("<html><title>Yahoo consent</title><table><tr><td>a</td><td>b</td></tr></table>"), null);
+    assert.equal(estadisticasATexto("<table><tr><td>Market Cap</td><td>1B</td>"), null);     // pagina cortada
+});
+
+test("proxy: solo deja pedir a Yahoo las tres direcciones que construye docs/yahoo_ue.js", async () => {
+    const { urlYahooPermitida } = await carga("yahoo.mjs");
+    for (const t of ["SAP.DE", "ITX.MC", "BRK-B"]) {
+        for (const url of [Y.urlGraficoYahoo(t), Y.urlSeriesYahoo(t, Date.UTC(2026, 11, 23)), Y.urlEstadisticasYahoo(t)]) {
+            assert.equal(urlYahooPermitida(url), url);
+        }
+    }
+    for (const mal of [null, "", "https://finance.yahoo.com/quote/SAP.DE/", Y.urlGraficoYahoo("SAP.DE") + "&x=1",
+                       "https://finance.yahoo.com/quote/../x/key-statistics/",
+                       "https://evil.com/" + Y.urlEstadisticasYahoo("SAP.DE"),
+                       "https://finance.yahoo.com.evil.com/quote/SAP.DE/key-statistics/"]) {
+        assert.equal(urlYahooPermitida(mal), null, String(mal));
+    }
+});
+
+test("proxy: respuestaYahoo segun lo que conteste Yahoo", async () => {
+    const { respuestaYahoo } = await carga("yahoo.mjs");
+    const grafico = Y.urlGraficoYahoo("X.DE"), pagina = Y.urlEstadisticasYahoo("X.DE");
+    assert.deepEqual(respuestaYahoo(grafico, 200, "{\"a\":1}"), { status: 200, cuerpo: "{\"a\":1}", json: true });
+    assert.equal(respuestaYahoo(pagina, 200, "<html>consent</html>").status, 502);
+    assert.equal(respuestaYahoo(pagina, 200, HTML_ESTADISTICAS).status, 200);
+    assert.equal(respuestaYahoo(pagina, 429, "").status, 429);
+    const noExiste = respuestaYahoo(grafico, 404,
+        "{\"chart\":{\"result\":null,\"error\":{\"description\":\"No data found\"}}}");
+    assert.equal(noExiste.status, 200);
+    assert.equal(L.errorDestinoProxy(noExiste.cuerpo), 404);
+    assert.equal(Y.errorGraficoYahoo(L.extraeJSON(noExiste.cuerpo)), "No data found");
+});
+
+test("proxy: el manejador de Yahoo responde con CORS y rechaza otras URL sin pedirlas", async (t) => {
+    const { default: worker } = await carga("index.mjs");
+    const original = globalThis.fetch;
+    t.after(() => { globalThis.fetch = original; });
+    const pedidas = [];
+    globalThis.fetch = async (url, opciones) => {
+        pedidas.push([url, opciones.headers["User-Agent"]]);
+        return { status: 200, text: async () => HTML_ESTADISTICAS };
+    };
+    const pide = (url) => worker.fetch(new Request("https://x.workers.dev/?yahoo=" + encodeURIComponent(url)), {});
+    const r = await pide(Y.urlEstadisticasYahoo("SAP.DE"));
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.ok((await r.text()).includes("| Market Cap | 21.50B |"));
+    assert.deepEqual(pedidas, [[Y.urlEstadisticasYahoo("SAP.DE"), "finviz_analysis-proxy/1.0"]]);
+    assert.equal((await pide("https://finance.yahoo.com/")).status, 400);
+    assert.equal(pedidas.length, 1);
+    globalThis.fetch = async () => { throw new Error("sin red"); };
+    assert.equal((await pide(Y.urlEstadisticasYahoo("SAP.DE"))).status, 503);
 });

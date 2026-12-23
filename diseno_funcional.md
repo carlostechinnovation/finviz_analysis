@@ -569,7 +569,7 @@ Decisiones del propietario (2026-12-02 y 2026-12-13):
 
 - **Mismo repositorio y misma lógica.** Filtros, pesos, tramos, dilución, orden, sectores y cola del proxy son los de `docs/logica.js`. Solo cambia la **fuente de la ficha**: Finviz y SEC EDGAR en EE. UU., Yahoo en la UE. Las dos fuentes entregan la ficha con las mismas etiquetas que la de Finviz (P/E, Debt/Eq, LT Debt/Eq…), así que la puntuación, la escala de color y las marcas `data-*` que leen bolsa y el proceso semanal no cambian.
 - **Mismos pesos y mismo umbral de 16 puntos** en esta primera versión, con una revisión tras unos 8 ciclos (FA-UE-CALIBRACION en `mejoras.json`, §10.7).
-- **Ningún dato se publica.** Como con Finviz, cada navegador pide los datos de Yahoo a través de `r.jina.ai`; en el repositorio solo está la tabla de sectores (§10.4), que se genera del universo de bolsa.
+- **Ningún dato se publica.** Como con Finviz, cada navegador pide los datos de Yahoo a través del proxy propio, con `r.jina.ai` de respaldo (diseno_informatico §14.1); en el repositorio solo está la tabla de sectores (§10.4), que se genera del universo de bolsa.
 
 Por qué tiene sentido trasladar la puntuación sin reestimarla:
 
@@ -589,12 +589,25 @@ Se descartó un universo más amplio (MDAX, SBF 120, STOXX Europe 600) para la p
 | Petición | Qué trae | Para qué |
 |---|---|---|
 | Gráfico diario de 5 años, con dividendos y *splits* | Velas, precio y *splits* | Precio, criterios técnicos y ajuste de la dilución |
-| Series fundamentales (3 años, trimestrales y anuales) | Balance, ingresos, beneficio bruto y acciones ordinarias | LT Debt/Eq, Gross Margin y dilución |
-| Página de estadísticas clave | Ratios ya calculados por Yahoo | Market Cap, P/E, P/S, márgenes, Debt/Eq, Current Ratio… |
+| Series fundamentales (3 años) | Balance y acciones ordinarias (trimestrales y anuales); ingresos, beneficio bruto y operativo de 12 meses; beneficio neto trimestral | LT Debt/Eq, dilución y los ratios que falten en la página de estadísticas |
+| Página de estadísticas clave | Ratios ya calculados por Yahoo, ingresos y beneficio bruto | Market Cap, P/E, P/S, márgenes, Debt/Eq, Current Ratio… |
 
 En EE. UU. una empresa cuesta de 2 a 4 peticiones; aquí siempre 3, porque la dilución reutiliza las series y el gráfico de la ficha. Cuando Yahoo ya publica un ratio calculado se toma tal cual; solo se calculan los que no publica (FA-UE).
 
-**Empresa sin ficha.** Una empresa sale "sin ficha" (0 puntos, como en EE. UU.) si Yahoo no conoce el ticker o si su página de estadísticas trae menos de 6 de los 15 datos que se leen. Lo segundo es real: Yahoo no publica los fundamentales de Michelin (`ML.PA`) y, sin esa regla, la empresa salía con unos pocos puntos de criterios técnicos que parecían una puntuación. La celda dice el motivo ("Yahoo no publica los fundamentales de la empresa (N de 15 estadísticas clave con dato)").
+**Ratios que faltan en la página.** Yahoo deja a veces vacías (`--`) las cuentas de una empresa en la página de estadísticas y las publica en las series. El 2026-12-23 pasaba en más de la mitad de una muestra de 40 empresas (Inditex, BMW, Air Liquide…). Esos ratios se calculan con las series, con numerador y denominador de la misma fecha; lo que la página sí trae no se toca:
+
+| Ratio | Cálculo de respaldo |
+|---|---|
+| Oper. Margin | Beneficio operativo / ingresos, 12 meses (la definición de Finviz; la página de Yahoo da el del último trimestre) |
+| Gross Margin | Beneficio bruto / ingresos, 12 meses |
+| EPS Y/Y TTM | Beneficio neto del último trimestre frente al del mismo trimestre del año anterior, solo si aquel fue positivo |
+| Debt/Eq | Deuda total / patrimonio neto. No en bancos y aseguradoras (sin pasivo corriente en su balance): Yahoo no se lo da y sigue en N/A |
+| Current Ratio | Activo corriente / pasivo corriente |
+| Book/sh | Patrimonio neto / acciones ordinarias |
+
+Float e Inst Own no están en las series: siguen en N/A (0 puntos). P/S y EV/Sales no se calculan, porque algunas empresas publican sus cuentas en una divisa distinta de la de cotización. El log dice qué ratios se han calculado.
+
+**Empresa sin ficha.** Una empresa sale "sin ficha" (0 puntos, como en EE. UU.) si Yahoo no conoce el ticker o si, después de calcular los ratios que faltan, tiene menos de 6 de los 15 datos que se leen. Sin esa regla, una empresa sin cuentas saldría con unos pocos puntos de criterios técnicos que parecerían una puntuación. El 2026-12-23 le pasaba a Banca Mediolanum (`BMED.MI`, 5 de 15). Michelin (`ML.PA`), que antes salía sin ficha, ya la tiene gracias a las series. La celda dice el motivo ("Yahoo no publica los fundamentales de la empresa (N de 15 estadísticas clave con dato)").
 
 ### 10.3. La ficha UE, filtro a filtro
 
@@ -640,17 +653,18 @@ Es el mismo proceso de §9 con `--config config/configuracion_ue.yml`. Comparte 
 - **Universo:** el de §10.1, unas 195 empresas en 2 lotes.
 - **Datos propios:** tabla `finvizanalysis.solvencia_ue` (mismas columnas que `solvencia`), carpeta `C:\finvizanalysis\ue\` y logs `finvizanalysis_ue.log` y `finvizanalysis_ue_lanzamiento.log`. El ciclo se reanuda leyendo las líneas `CICLO` y `TICKER` del log (§9.3), así que los dos mercados no pueden compartirlo.
 - **Email:** `SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)`, con el objetivo "guardar PUNTOS DE SOLVENCIA de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX) y calcular CAMBIOS en los puntos de cada empresa". Los tickers enlazan a su ficha de Yahoo. La escala de verdes llega a 25,01 y el umbral es 16.
-- **Duración.** Por la ley de Little [34], 3 · 195 / 18 ≈ 33 min como mínimo, más repescas: unos 35-45 min por ciclo. La espera máxima por lote es `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min.
+- **Duración.** Por la ley de Little [34], con el proxy propio, 3 · 195 peticiones de 1,2 a 2,4 s son de 12 a 24 min por ciclo. Si todo va por `r.jina.ai`, 3 · 195 / 18 ≈ 33 min como mínimo, más repescas: unos 35-45 min. La espera máxima por lote es `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min.
 
 **Calendario: lanzamiento diario a las 12:00 (hora de Madrid) y ciclo en sábado.**
 
 - **Cierre del viernes, como en EE. UU.** Las seis bolsas cierran su sesión continua a las 17:30, hora de Madrid [50]. El sábado a las 12:00 todas las empresas se leen con el cierre del viernes, el mismo día de la semana que mide el ciclo de EE. UU. (viernes a las 23:00, §9.3). Así una semana UE y una semana EE. UU. terminan el mismo día.
-- **Sin solaparse en el cupo de `r.jina.ai`, que es por IP.** En el servidor ya hay, entre otras, el FUTURO UE de bolsa (01:00), el FUTURO EE. UU. (06:00), Solana (08:30, de lunes a viernes), los PASADO de bolsa (17:00, el primer sábado y el primer domingo de mes) y el ciclo EE. UU. (viernes 23:00 → sábado hacia las 05:00). A las 12:00 no hay nada, y el tope por lanzamiento es de 3 h: un lanzamiento UE nunca empieza lotes después de las 15:00.
+- **Sin solaparse en el cupo de `r.jina.ai`, que es por IP** (el respaldo si falla el proxy propio). En el servidor ya hay, entre otras, el FUTURO UE de bolsa (01:00), el FUTURO EE. UU. (06:00), Solana (08:30, de lunes a viernes), los PASADO de bolsa (17:00, el primer sábado y el primer domingo de mes) y el ciclo EE. UU. (viernes 23:00 → sábado hacia las 05:00). A las 12:00 no hay nada, y el tope por lanzamiento es de 3 h: un lanzamiento UE nunca empieza lotes después de las 15:00.
 - **Lanzamiento diario por la misma razón que en EE. UU.** (§9.3): si el sábado se corta, el lanzamiento del día siguiente reanuda. Esas empresas se leen un día laborable a mediodía, con el mercado abierto: su precio es de media sesión. Solo afecta a los ciclos cortados.
 - **El primer ciclo debe empezar en sábado.** Con la tabla vacía, el primer lanzamiento empieza ciclo, y el día de la semana lo fija ese primer ciclo (§9.3). Por eso la tarea se crea con fecha de inicio en sábado (`diseno_informatico.md` §11).
 
 ### 10.7. Limitaciones del modo UE
 
+- **Ratios de dos procedencias.** Los calculados con las series pueden diferir un poco de los de la página (SAP, 2026-12-23: Debt/Eq 0,23 frente a 0,2279), y el margen operativo es de 12 meses en vez de un trimestre. Si Yahoo rellena o vacía la página de una empresa entre dos semanas, sus puntos pueden moverse sin que cambien sus cuentas. Hay que tenerlo en cuenta en FA-UE-CALIBRACION.
 - **Yahoo no tiene API oficial.** Las tres peticiones usan páginas y servicios internos de Yahoo que pueden cambiar de formato o bloquearse sin aviso; bolsa ya depende de ellos para sus velas. La página de estadísticas clave devuelve a veces una página de seguimiento de Yahoo en lugar de los datos (de un 20 a un 33 % de las veces en las pruebas). Es transitorio y se reintenta, pero alarga el ciclo.
 - **Aproximaciones.** EPS Y/Y TTM es el crecimiento de un solo trimestre, más ruidoso que el TTM de Finviz. Inst Own es el *% Held by Institutions* de Yahoo, que en las empresas europeas sale bajo (muchas tienen accionistas de control, familias o Estados, que no son "instituciones"), así que el criterio suele restar.
 - **Umbrales en dólares leídos en euros.** Market Cap < 200.000 M y ATR > 1 están pensados en dólares; en la UE se aplican al importe en euros sin convertir. Con el euro por encima del dólar, el corte de Market Cap es algo más permisivo y el de ATR algo más exigente; afecta a pocas empresas.

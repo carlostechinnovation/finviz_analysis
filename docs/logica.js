@@ -385,7 +385,7 @@ const PRIORIDAD_FINVIZ = 0;           // las fichas antes que la dilucion (SEC)
 const PRIORIDAD_SEC = 1;
 
 /* -------------------------------------------------------------------------
-   5b) PROXY PROPIO PARA LAS FICHAS DE FINVIZ (proxy/, Cloudflare Worker)
+   5b) PROXY PROPIO PARA FINVIZ, SEC EDGAR Y YAHOO (proxy/, Cloudflare Worker)
    r.jina.ai bloquea a veces finviz.com para TODOS sus usuarios anonimos (el
    2026-12-22, cinco bloqueos seguidos de una hora): sin fichas, ninguna
    celda se rellena. El Worker de proxy/ pide la ficha a Finviz y devuelve
@@ -395,8 +395,10 @@ const PRIORIDAD_SEC = 1;
    la SEC limita a r.jina.ai (HTTP 429 durante 10 minutos, comprobado el
    2026-12-23), y el Worker se identifica ante ella con el contacto que exige.
    Todo se le pide primero a el; si no responde (salvo que Finviz o la SEC
-   digan que el dato no existe: 404), se pide a r.jina.ai como antes. Yahoo
-   (modo UE) sigue por r.jina.ai. Con ?sin_proxy_propio en la URL no se usa.
+   digan que el dato no existe: 404), se pide a r.jina.ai como antes. Las tres
+   peticiones a Yahoo del modo UE van igual (?yahoo=URL): r.jina.ai tambien
+   bloquea finance.yahoo.com (una hora, el 2026-12-23). Con ?sin_proxy_propio
+   en la URL no se usa.
    Tiene su propia cola, de una en una y con una espera aleatoria de 0,8 a 2 s
    entre peticiones, el mismo rango que la ingesta de bolsa
    (ingesta_wait_min/max): no gasta el cupo de r.jina.ai y no pide a Finviz ni
@@ -431,6 +433,15 @@ function urlProxyPropioSEC(objetivo) {
 }
 
 /**
+ * URL del proxy propio para una de las tres peticiones a Yahoo del modo UE.
+ * @param {string} objetivo URL de Yahoo (yahoo_ue.js).
+ * @returns {string} URL del Worker.
+ */
+function urlProxyPropioYahoo(objetivo) {
+    return URL_PROXY_PROPIO + "?yahoo=" + encodeURIComponent(objetivo);
+}
+
+/**
  * Minutos que tardara la cola del proxy propio en n peticiones: una tras
  * otra, cada una con su duracion tipica y la espera aleatoria.
  * @param {{min:number, max:number}} p Peticiones previstas (peticionesEstimadas).
@@ -442,13 +453,12 @@ function minutosProxyPropio(p) {
 }
 
 /**
- * Indica si las fichas de Finviz se piden primero al proxy propio.
+ * Indica si los datos se piden primero al proxy propio, en los dos mercados.
  * @param {URLSearchParams} parametros Parametros de la URL.
- * @param {boolean} esMercadoUE true en el modo UE (que no usa Finviz).
- * @returns {boolean} true salvo con ?sin_proxy_propio o en el modo UE.
+ * @returns {boolean} true salvo con ?sin_proxy_propio.
  */
-function usaProxyPropio(parametros, esMercadoUE) {
-    return !esMercadoUE && !parametros.has(PARAM_SIN_PROXY_PROPIO);
+function usaProxyPropio(parametros) {
+    return !parametros.has(PARAM_SIN_PROXY_PROPIO);
 }
 
 // Cola con prioridad que no arranca mas de maxPorVentana tareas en cada
@@ -1358,7 +1368,7 @@ if (typeof module !== "undefined" && module.exports) {
         PROXY_PAUSA_429_MS, PRIORIDAD_FINVIZ, PRIORIDAD_SEC,
         URL_PROXY_PROPIO, PROXY_PROPIO_MAX_POR_MINUTO, PROXY_PROPIO_MAX_SIMULTANEAS, PARAM_SIN_PROXY_PROPIO,
         PROXY_PROPIO_ESPERA_MIN_MS, PROXY_PROPIO_ESPERA_MAX_MS, PROXY_PROPIO_DURACION_TIPICA_MS,
-        urlProxyPropio, urlProxyPropioSEC, usaProxyPropio, minutosProxyPropio,
+        urlProxyPropio, urlProxyPropioSEC, urlProxyPropioYahoo, usaProxyPropio, minutosProxyPropio,
         creaLimitador, esReintentable, errorDestinoProxy, interpretaErrorProxy, esBusquedaFinviz,
         SELECTOR_FICHA_FINVIZ, esSinContenidoSelector, minutosEstimados, peticionesEstimadas,
         PESOS_FILTROS, PUNTOS_ALERTA_DILUCION, ETIQUETA_VALOR_CONTABLE,

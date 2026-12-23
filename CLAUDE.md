@@ -17,11 +17,10 @@ Python ni FastAPI, asi que para la web:
   transpilacion). `docs/app.js` y `docs/logica.js` se mantienen en ASCII puro
   a proposito (ver cabecera de esos ficheros).
 - **Sin backend ni base de datos**: toda la logica corre en el navegador. Las
-  fichas de Finviz y los datos de SEC EDGAR se piden primero al proxy propio
-  (`proxy/`, Cloudflare Worker gratuito, JavaScript en ASCII puro; el
-  contacto para la SEC es su secreto `SEC_USER_AGENT`, nunca en el
-  repositorio) y, si no responde, al proxy publico `r.jina.ai`. Yahoo (modo
-  UE) va solo por `r.jina.ai`.
+  fichas de Finviz, los datos de SEC EDGAR y los de Yahoo (modo UE) se piden
+  primero al proxy propio (`proxy/`, Cloudflare Worker gratuito, JavaScript en
+  ASCII puro; el contacto para la SEC es su secreto `SEC_USER_AGENT`, nunca en
+  el repositorio) y, si no responde, al proxy publico `r.jina.ai`.
 - **Tests**: `node --test` (`npm test`, `tests/*.test.js`).
 - Las marcas `data-*` de la fila de puntos son una **interfaz publica**: las
   leen bolsa y el proceso semanal. No cambiarlas sin adaptar a sus lectores.
@@ -46,7 +45,7 @@ bolsa:
 ## Estructura de carpetas
 
 - `docs/` — la web publicada en GitHub Pages (HTML, CSS y JS).
-- `proxy/` — proxy propio de las fichas de Finviz y de SEC EDGAR (Cloudflare Worker).
+- `proxy/` — proxy propio de Finviz, SEC EDGAR y Yahoo (Cloudflare Worker).
 - `modulos/` — codigo del proceso semanal, un paquete por responsabilidad.
 - `tests/` — tests de las dos partes (`*.test.js` y `test_*.py`).
 - `sql/` — creacion del schema y la tabla.

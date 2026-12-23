@@ -35,7 +35,8 @@ web:
 lectura:
   lector: playwright
   tamano_lote: 100
-  # Con 3 peticiones por empresa: 33 min para un lote de 100 (diseno_funcional.md 10.6)
+  # Espera para el peor caso, todo por r.jina.ai: 33 min para un lote de 100 (diseno_funcional.md
+  # 10.6). Por el proxy propio, unos 8 min
   timeout_min: 20
   timeout_factor: 2
   timeout_max_min: 60
