@@ -1,28 +1,38 @@
 """
-Prueba de humo CON RED: abre la web publicada (web.url) con los tickers de
-lectura.tickers_comprobacion y exige que todos tengan ficha, precio y dilucion
-resuelta. Es la unica prueba que sale a Internet, y esta ACTIVA por defecto: si
-la fuente de datos falla (Finviz, la SEC o r.jina.ai), pytest tiene que fallar.
-Para desactivarla (p. ej. sin conexion): FINVIZ_TEST_RED=0.
+Prueba de humo CON RED. Es la unica que sale a Internet y esta ACTIVA por
+defecto: si la fuente de datos falla, pytest tiene que fallar. Para
+desactivarla (p. ej. sin conexion): FINVIZ_TEST_RED=0. Para probar una web
+local antes de publicarla: FINVIZ_TEST_RED_URL=http://localhost:8000/.
 
-Dos caminos:
-  - el del proceso semanal (configuracion.yml): fichas de Finviz pedidas
-    directamente por Chromium con ventana, la SEC por r.jina.ai;
-  - el de una persona en su navegador: todo por r.jina.ai. Falla mientras
-    r.jina.ai bloquee finviz.com (p. ej. el 22-dic-2026), y es lo que debe
-    hacer: la web publicada no funciona en ese rato.
-
-Tarda de 1 a 2 minutos por camino (cupo de 18 peticiones/minuto de la pagina).
+Tres comprobaciones, con los tickers de lectura.tickers_comprobacion:
+  - el proxy propio (proxy/, Cloudflare Worker) devuelve la ficha de Finviz;
+  - la web, abierta como la abre el proceso semanal, da puntos, precio y
+    dilucion de todos, con todas las fichas servidas por el proxy propio;
+  - el respaldo por r.jina.ai (?sin_proxy_propio) tambien. Falla mientras
+    r.jina.ai bloquee finviz.com (p. ej. el 22-dic-2026): la web seguiria
+    funcionando con el proxy propio, pero sin respaldo.
 """
 import os
+import re
+import urllib.request
+from pathlib import Path
 
 import pytest
 
 from modulos.configuracion.logica import cargar_configuracion
-from modulos.lector.logica import LectorPlaywright, crear_lector, timeout_lote_min, url_lote
+from modulos.lector.logica import crear_lector, timeout_lote_min, url_lote
 
 pytestmark = pytest.mark.skipif(os.environ.get("FINVIZ_TEST_RED") == "0",
                                 reason="prueba con red desactivada (FINVIZ_TEST_RED=0)")
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+
+def url_proxy_propio() -> str:
+    """URL_PROXY_PROPIO de docs/logica.js: una sola fuente para la web y la prueba."""
+    m = re.search(r'const URL_PROXY_PROPIO = "([^"]+)";', (RAIZ / "docs" / "logica.js").read_text(encoding="utf-8"))
+    assert m, "docs/logica.js no define URL_PROXY_PROPIO"
+    return m.group(1)
 
 
 @pytest.fixture(scope="module")
@@ -30,32 +40,46 @@ def config():
     return cargar_configuracion(con_secretos=False)
 
 
-def _leer(config, lector):
+@pytest.fixture(scope="module")
+def web(config):
+    return os.environ.get("FINVIZ_TEST_RED_URL") or config.exigir("web.url")
+
+
+def _leer(config, url):
     tickers = list(config.get("lectura.tickers_comprobacion"))
-    lectura = lector.leer(url_lote(config.exigir("web.url"), tickers),
-                          timeout_lote_min(len(tickers), config.get("lectura")))
+    lectura = crear_lector(config).leer(url_lote(url, tickers),
+                                        timeout_lote_min(len(tickers), config.get("lectura")))
     return tickers, lectura
 
 
 def _exigir_completa(tickers, lectura):
     detalle = {t: (p.puntos, p.precio, p.dilucion, p.motivo) for t, p in lectura.puntuaciones.items()}
-    assert lectura.terminada, f"La pagina no termino a tiempo. {detalle}\n{lectura.log_pagina[-3000:]}"
-    assert not lectura.bloqueo_proxy, f"r.jina.ai bloqueo un dominio.\n{lectura.log_pagina[-3000:]}"
+    log = lectura.log_pagina[-3000:]
+    assert lectura.terminada, f"La pagina no termino a tiempo. {detalle}\n{log}"
+    assert not lectura.bloqueo_proxy, f"r.jina.ai bloqueo un dominio.\n{log}"
     validas = {p.ticker for p in lectura.validas() if p.precio is not None}
-    assert validas == set(tickers), f"Sin datos completos: {detalle}\n{lectura.log_pagina[-3000:]}"
+    assert validas == set(tickers), f"Sin datos completos: {detalle}\n{log}"
 
 
-def test_camino_del_proceso_semanal(config):
-    """Finviz directo (Chromium con ventana) + SEC por r.jina.ai: lo que hace la tarea programada."""
-    assert config.get("lectura.finviz_directo") and config.get("lectura.navegador_visible")
-    tickers, lectura = _leer(config, crear_lector(config))
-    recuento = lectura.finviz_directo
-    assert recuento is not None
-    assert recuento.directas >= len(tickers) and recuento.al_proxy == 0, recuento.resumen()
+def test_proxy_propio_da_la_ficha(config):
+    for ticker in config.get("lectura.tickers_comprobacion"):
+        peticion = urllib.request.Request(url_proxy_propio() + "?t=" + ticker,
+                                          headers={"User-Agent": "finviz_analysis-test_red/1.0"})
+        with urllib.request.urlopen(peticion, timeout=60) as r:
+            cuerpo = r.read().decode("utf-8")
+            assert r.status == 200 and r.headers.get("Access-Control-Allow-Origin") == "*"
+        assert "Market Cap**" in cuerpo and "f=sec_" in cuerpo, cuerpo[:500]
+
+
+def test_web_con_el_proxy_propio(config, web):
+    tickers, lectura = _leer(config, web)
     _exigir_completa(tickers, lectura)
+    for t in tickers:
+        assert f"[{t}] [OK]" in lectura.log_pagina and "(proxy propio)" in lectura.log_pagina, \
+            f"{t} no llego por el proxy propio:\n{lectura.log_pagina[-3000:]}"
+    assert "se pide a r.jina.ai" not in lectura.log_pagina, lectura.log_pagina[-3000:]
 
 
-def test_camino_de_la_web_publica(config):
-    """Todo por r.jina.ai, como en el navegador de una persona."""
-    tickers, lectura = _leer(config, LectorPlaywright(visible=False, finviz_directo=False))
+def test_respaldo_por_jina(config, web):
+    tickers, lectura = _leer(config, web + ("&" if "?" in web else "?") + "sin_proxy_propio=1")
     _exigir_completa(tickers, lectura)

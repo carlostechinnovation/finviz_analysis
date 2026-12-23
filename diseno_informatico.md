@@ -4,11 +4,18 @@
 
 El proyecto tiene dos partes:
 
-- **La web (`docs/`)**: todo se ejecuta **en el navegador**, sin servidor propio, base de datos ni claves de API. Es una web estática publicable tal cual en GitHub Pages. Esta sección y las §2–§5 la describen.
-- **El proceso semanal de solvencia** (el resto del código: `principal.py`, `modulos/`, `sql/`…): Python con MariaDB y email, en el servidor Windows. Abre la web publicada con Chromium para todo el Russell 3000 y guarda cada semana puntos y precio. Ese Chromium pide las fichas de Finviz directamente, sin proxy (§6.2). Se describe en las §6–§13.
+- **La web (`docs/`)**: todo se ejecuta **en el navegador**, sin servidor propio, base de datos ni claves de API. La única pieza fuera del navegador es el **proxy propio** (`proxy/`): un Cloudflare Worker del plan gratuito que entrega las fichas de Finviz. Es una web estática publicable tal cual en GitHub Pages. Esta sección y las §2–§5 la describen.
+- **El proceso semanal de solvencia** (el resto del código: `principal.py`, `modulos/`, `sql/`…): Python con MariaDB y email, en el servidor Windows. Abre la web publicada con un navegador sin ventana para todo el Russell 3000 y guarda cada semana puntos y precio. Se describe en las §6–§13.
 - **El modo UE** (`?mercado=ue` en la web, `config/configuracion_ue.yml` en el proceso): lo mismo para las empresas europeas de BOLSA UE, con la ficha construida con datos de Yahoo en vez de Finviz y SEC EDGAR. Se describe en la §14; las §1–§13 describen EE. UU. y la §14 solo lo que cambia.
 
 ```
+navegador  --fetch-->  https://finviz-ficha.<subdominio>.workers.dev/?t=TICKER   (proxy propio, proxy/)
+                              |
+                              +--> el Worker pide https://finviz.com/quote.ashx?t=TICKER y devuelve
+                                   solo los enlaces de cabecera y la tabla de fundamentales
+                                   (~2 KB), en el formato de r.jina.ai, con CORS abierto
+                                   (404 de Finviz -> aviso "Target URL returned error 404")
+           si no da la ficha (salvo ticker inexistente), se pide a r.jina.ai como antes:
 navegador  --fetch-->  https://r.jina.ai/https://finviz.com/quote.ashx?t=TICKER
            (cabecera X-Target-Selector: .quote-header_category, .snapshot-table2)
                               |
@@ -29,7 +36,15 @@ navegador  --fetch-->  https://r.jina.ai/https://query2.finance.yahoo.com/ws/fun
 navegador  --fetch-->  https://r.jina.ai/https://finance.yahoo.com/quote/TICKER/key-statistics/
 ```
 
-- **Por qué un proxy**: GitHub Pages no puede llamar a `finviz.com` ni a `data.sec.gov` directamente por CORS (comprobado: `data.sec.gov` no devuelve `Access-Control-Allow-Origin` en sus respuestas JSON), y no hay backend propio. Se usa `r.jina.ai`, que renderiza la página en su servidor y la devuelve con CORS abierto. **Timeout de 30 s** por llamada (`TIMEOUT_MS` en `app.js`).
+- **Por qué un proxy**: GitHub Pages no puede llamar a `finviz.com` ni a `data.sec.gov` directamente por CORS (comprobado: ninguno de los dos devuelve `Access-Control-Allow-Origin`; `finviz.com`, comprobado el 2026-12-22), y no hay backend propio. Se usa `r.jina.ai`, que renderiza la página en su servidor y la devuelve con CORS abierto. **Timeout de 30 s** por llamada (`TIMEOUT_MS` en `app.js`).
+- **Proxy propio para las fichas de Finviz** (`proxy/`, Cloudflare Worker; `logica.js` §5b; mejora FA-PROXY-PROPIO). Jina bloquea a veces el acceso anónimo a `finviz.com` para todos sus usuarios (§5). El 2026-12-22 lo hizo cinco veces seguidas, de una hora cada una, y entonces ninguna celda se rellena. Por eso la web pide primero cada ficha a `URL_PROXY_PROPIO`, un Worker que:
+  - Solo pide `https://finviz.com/quote.ashx?t=<ticker>`, con un ticker validado (`[A-Z0-9.-]{1,10}`), así que no sirve de proxy para ninguna otra web. Se identifica como `finviz_analysis-proxy/1.0`, sin hacerse pasar por un navegador: Finviz responde 200 a ese User-Agent, y 403 a `Python-urllib` y a Chromium sin ventana (comprobado el 2026-12-22).
+  - Devuelve solo los enlaces de cabecera y la tabla de fundamentales (`proxy/src/ficha.mjs:fichaATexto`), en el mismo formato `[Sector](url)` / `Etiqueta**Valor**` que Jina. Así `extraeDatosMarkdown`, `extraeSector` y `errorDestinoProxy` no cambian. Son unos 2 KB por empresa, en vez de los ~380 KB de la página: importa en el móvil.
+  - Responde a un 404 de Finviz con el aviso de Jina `Warning: Target URL returned error 404`, que la web da por definitivo (ticker inexistente: no se pide a Jina). A un 200 sin tabla responde 502, y a cualquier otro estado de Finviz, con ese estado.
+  - Tiene su propia cola en la web (`PROXY_PROPIO_MAX_POR_MINUTO = 60`, 2 a la vez): no gasta el cupo de Jina y pide como mucho una ficha por segundo a Finviz. Reintenta lo transitorio como con Jina (`pideAlProxy` con `opciones.url` y `opciones.limitador`).
+  - Si no da la ficha, la web la pide a `r.jina.ai` como antes, y lo dice en el log (`el proxy propio no dio la ficha (...); se pide a r.jina.ai`). La línea `[OK]` de cada ticker indica por dónde llegó: `(proxy propio)` o `(r.jina.ai)`. Con `?sin_proxy_propio` en la URL se salta el Worker (lo usa `tests/test_red.py`). SEC EDGAR y Yahoo (modo UE) siguen por Jina.
+  - Comprobado el 2026-12-23: con Jina bloqueando finviz.com, 25 de 25 empresas con ficha por el Worker, en 126 s (el resto es la SEC por Jina); 19 de 19 con 200 a una por segundo desde el nodo de Madrid de Cloudflare.
+  - **Despliegue** (desde `proxy/`, en PowerShell; Cloudflare, plan gratuito sin tarjeta): `npx --yes wrangler@3 login` (una vez por equipo) y `npx --yes wrangler@3 deploy`. Se usa wrangler 3 porque wrangler 4 exige Node 22.19 o superior. La dirección que imprime el despliegue debe coincidir con `URL_PROXY_PROPIO` en `docs/logica.js`. El subdominio `workers.dev` de la cuenta forma parte de esa dirección, y el repositorio es público: no debe contener datos personales.
 - **Solo la tabla de fundamentales y el sector** (`descargaDatos` en `app.js`, `SELECTOR_FICHA_FINVIZ` en `logica.js`): la ficha de Finviz se pide con la cabecera `X-Target-Selector: .quote-header_category, .snapshot-table2`, que hace que `r.jina.ai` devuelva solo esa tabla y, delante, los enlaces de cabecera de la ficha (sector, industria, país…). El sector sale del enlace `f=sec_<codigo>` (`logica.js:extraeSector`) en la misma petición: comprobado el 2026-11-24 con AAPL y XOM, la lista de selectores separada por comas devuelve las dos partes, y un ticker inexistente sigue dando HTTP 422. Sin ella, Jina elige por su cuenta el "contenido principal" de la página, y en fichas con muchas noticias se queda con la lista de noticias y omite la tabla. Comprobado el 2026-11-19: EMBC daba 0 campos reconocidos sin selector (por eso salía `(sin datos)` tras 4 intentos) y 21 con él; AAPL daba 21 en los dos casos, y la respuesta pesa unas 14 veces menos (≈3 KB frente a ≈43 KB). Jina acepta esa cabecera en el preflight CORS (`access-control-allow-headers: x-target-selector`). Si la página no contiene la tabla, Jina responde **HTTP 422** `AssertionFailureError: No content available … with target selector` (`logica.js:esSinContenidoSelector`). Ocurre con un ticker inexistente, que Finviz manda a su buscador, o si Finviz cambiara su HTML. En ese caso se repite la petición **sin selector**, como se hacía antes: así se sigue reconociendo la página de búsqueda (`Title: Search`) y, si Finviz renombra la tabla, la web vuelve al comportamiento anterior en vez de fallar con todos los tickers. El plan B solo cuesta una petición más, en esos casos.
 - **Cupo del proxy: 20 peticiones/minuto por IP** sin clave (cabecera `x-ratelimit-limit: 20, 20;w=60`, comprobada el 2026-09-29). Todas las llamadas pasan por **una única cola** (`creaLimitador` en `logica.js`) que no arranca más de `PROXY_MAX_POR_MINUTO = 18` peticiones por ventana deslizante de 60 s ni más de `PROXY_MAX_SIMULTANEAS = 4` a la vez, con **prioridad para las fichas de Finviz** sobre las consultas a SEC EDGAR. Antes de esta cola, abrir los 55 tickers del email de DIIA lanzaba las 55 fichas a la vez y el proxy devolvía **HTTP 429 a 35 de ellas**: los datos existían en Finviz, era el proxy el que las rechazaba.
 - **Reintentos** (`pideAlProxy` en `app.js`, hasta `PROXY_MAX_INTENTOS = 4`): se reintenta lo transitorio — red o timeout, HTTP 408/429/5xx, respuesta vacía o con menos de `MIN_CAMPOS_VALIDOS` campos (el proxy devuelve a veces la ficha vacía y a la siguiente llamada completa). Un 429 además **pausa toda la cola 30 s**. Si se agotan los intentos, el motivo final lleva el sufijo `(tras 4 intentos)` (p. ej. `timeout 30s (tras 4 intentos)`), tanto en el log como en la marca `data-motivo`. No se reintenta lo definitivo: un ticker que Finviz no reconoce (el proxy devuelve su página de búsqueda, `Title: Search`) o un 404 del destino, que `r.jina.ai` entrega como HTTP 200 con la línea `Warning: Target URL returned error 404`.
@@ -63,6 +78,8 @@ docs/                            <- raiz publicada en GitHub Pages
 └── sectores_ue.csv              sector de cada empresa del modo UE (TICKER|SECTOR), generado (§14.3)
 tests/
 ├── logica.test.js               tests de parseo, dilucion y cola del proxy (docs/logica.js)
+├── proxy.test.js                tests del proxy propio (proxy/src): conversion de la ficha, contrato con
+│                                 logica.js, respuesta segun Finviz y manejador con fetch simulado
 ├── cache.test.js                tests de la cache local (caducidad a los 20 min, purga, almacen lleno o
                                   bloqueado, ?sin_cache, peticiones estimadas) con un localStorage falso
 ├── orden.test.js                tests de evaluacion de casillas, pesos/tramos, patrimonio negativo,
@@ -73,6 +90,9 @@ tests/
 │                                 ?excluir_sectores=, separaPorSector) y comprobaciones estaticas
 └── yahoo_ue.test.js             tests de docs/yahoo_ue.js (modo UE, §14.5)
 package.json                     solo para poder correr "npm test" (sin dependencias)
+proxy/                           proxy propio para las fichas de Finviz (Cloudflare Worker, §1)
+├── wrangler.toml                nombre, punto de entrada y despliegue (wrangler@3)
+└── src/index.mjs, ficha.mjs     manejador GET ?t=TICKER y logica pura (ASCII puro)
 README.md                        resumen para la portada de GitHub
 diseno_funcional.md              este documento hermano: el porque (con referencias)
 diseno_informatico.md            este documento
@@ -95,7 +115,7 @@ modulos/
 ├── universo/                    cartera de iShares IWV -> tickers del Russell 3000; indices_ue.csv de
 │                                 bolsa -> tickers UE; sectores.py: sector de Finviz de cada empresa (§8);
 │                                 sectores_ue.py genera docs/sectores_ue.csv (§14.3)
-├── lector/                      interfaz Lector, LectorPlaywright, fichas de Finviz sin proxy (finviz_directo.py) y Chromium dentro del entorno
+├── lector/                      interfaz Lector, LectorPlaywright y Chromium dentro del entorno
 ├── ejecucion/                   decision diaria, lotes, tope del lanzamiento, repesca y estado JSON
 ├── registro/                    traza del ciclo en el log (CICLO ..., TICKER ...), §6.3
 ├── bd/                          interfaz Repositorio (MariaDB y memoria)
@@ -188,11 +208,12 @@ La app solo mira el parámetro `f=` de la URL; el resto (`v`, `o`, `p`, `ft`) se
 
 ## 5. Limitaciones técnicas conocidas
 
-- **Dependencia de un proxy de terceros (`r.jina.ai`).** Si está caído o cambia el formato de salida, la descarga falla aunque se reintente. Su cupo (20 peticiones/minuto por IP) fija la duración de una comparación grande: no se puede acelerar sin una clave de pago, que no puede ir en una web pública. Además, Jina puede **bloquear temporalmente el acceso anónimo a finviz.com para todos sus usuarios** por el abuso de un tercero (HTTP 403 `AbuseAlleviationError`, ver [§1](#1-arquitectura)). Mientras dure no hay ninguna ficha disponible; la página solo puede explicarlo en el log e indicar cuándo relanzar. Otros proxys CORS gratuitos probados ese mismo día (corsproxy.io, allorigins, codetabs, cors.lol) tampoco servían: daban 401, timeout, 522 y 429. Vueltos a probar el 2026-12-22: corsproxy.io y cors.lol piden clave de pago, corsfix exige registrar el dominio, y allorigins, codetabs y whateverorigin estaban caídos. Ese día Jina encadenó cuatro bloqueos de finviz.com de una hora cada uno (de 19:40 a 04:35, hora de Madrid), no de 15 minutos. El proceso semanal ya no depende de Jina para las fichas de Finviz (§6.2), pero una persona que abra la web en su navegador sí.
+- **Dependencia de un proxy de terceros (`r.jina.ai`).** Para las fichas de Finviz solo es el respaldo del proxy propio; para SEC EDGAR y Yahoo es la única vía. Si está caído o cambia el formato de salida, la descarga falla aunque se reintente. Su cupo (20 peticiones/minuto por IP) fija la duración de una comparación grande: no se puede acelerar sin una clave de pago, que no puede ir en una web pública. Además, Jina puede **bloquear temporalmente el acceso anónimo a finviz.com para todos sus usuarios** por el abuso de un tercero (HTTP 403 `AbuseAlleviationError`, ver [§1](#1-arquitectura)). Mientras dure no hay ninguna ficha disponible; la página solo puede explicarlo en el log e indicar cuándo relanzar. Otros proxys CORS gratuitos probados ese mismo día (corsproxy.io, allorigins, codetabs, cors.lol) tampoco servían: daban 401, timeout, 522 y 429. Vueltos a probar el 2026-12-22: corsproxy.io y cors.lol piden clave de pago, corsfix exige registrar el dominio, y allorigins, codetabs y whateverorigin estaban caídos. Ese día Jina encadenó cinco bloqueos de finviz.com de una hora cada uno (de 19:40 a 06:33, hora de Madrid), no de 15 minutos. Por eso existe el proxy propio (§1).
 - **El parseo de Finviz es frágil por naturaleza.** Se basa en el texto renderizado de la ficha; cualquier cambio de maquetación puede romperlo. El umbral de 8 campos reconocidos (`MIN_CAMPOS_VALIDOS`) existe para detectarlo y avisar en vez de dar resultados falsos. Pedir la tabla por su selector CSS (`.snapshot-table2`, junto con `.quote-header_category` para el sector) evita depender de qué parte de la página considere `r.jina.ai` el contenido principal, pero ata la descarga a ese nombre de clase. Si Finviz lo cambia, cada ficha cuesta una petición más (el plan B sin selector) hasta que se actualice `SELECTOR_FICHA_FINVIZ`, y además vuelve a aparecer el riesgo de que Jina se quede solo con las noticias. Si lo que cambia es `.quote-header_category`, la tabla sigue llegando pero sin sector: las empresas salen con sector `(desconocido)` y "Excluir sectores" deja de ocultarlas.
 - **El JSON de SEC EDGAR llega envuelto** en metadatos que añade `r.jina.ai` (`Title:`, `URL Source:`, `Markdown Content:`) porque ese proxy está pensado para HTML, no para JSON. `logica.js:extraeJSON` extrae el primer objeto `{...}` de la respuesta en vez de asumir que el cuerpo entero es JSON limpio; si el proxy además reformatea el contenido interno del JSON, el parseo puede fallar igualmente (se degrada sin romper el resto de la comparación).
 - **Codificación ASCII pura en `app.js` y `logica.js`.** Los acentos y símbolos van como escapes `\uXXXX` dentro de las cadenas, para que ningún editor los corrompa al guardar en otra codificación. Al editar estos ficheros a mano hay que mantener esa convención.
 - **La web solo tiene una caché de 20 minutos, no un histórico** (§1). Repetir una comparación antes de 20 minutos no gasta peticiones; pasado ese tiempo se descarga todo otra vez. El precio y los criterios técnicos que salen de la caché pueden ir hasta 20 minutos por detrás de los de Finviz; el log indica la hora de cada dato reutilizado, y `?sin_cache` fuerza datos recién descargados. La caché es por navegador: otro equipo u otro navegador descargan aparte, y borrar los datos del sitio la vacía. La evolución semanal de cada empresa la guarda el proceso semanal (§6).
+- **El proxy propio depende de Cloudflare y de que Finviz lo acepte.** El plan gratuito de Workers admite unas 100.000 peticiones al día: de sobra para el ciclo semanal (~2.600) y el uso manual. Si se agotan, o si Finviz empezara a rechazar las peticiones desde la red de Cloudflare, las fichas vuelven a ir por Jina, como antes. El Worker es público, como la web, y no lleva límite por IP: alguien podría gastar el cupo diario, pero no generar coste, porque el plan gratuito no cobra.
 - **Coste por ticker.** Cada ticker cuesta 1 petición a Finviz y de 1 a 3 a SEC EDGAR (más una única para el mapeo ticker→CIK), salvo lo que ya esté en la caché local. La cola evita el 429, pero el tiempo total crece lineal con el número de tickers.
 - **Tickers que Finviz no cubre.** Algunas clases de acción cotizan pero no tienen ficha en Finviz (p. ej. `RUSHB`: `finviz.com` responde 404; sí existe `RUSHA`). Se muestran como "sin datos" tras un único intento.
 - **Modo UE.** Sus limitaciones propias (servicios no oficiales de Yahoo, página de seguimiento, cálculos en dos lenguajes) están en la §14.6.
@@ -200,15 +221,14 @@ La app solo mira el parámetro `f=` de la URL; el resto (`v`, `o`, `p`, `ft`) se
 
 ## 6. Proceso semanal de solvencia (backend)
 
-Es un proceso Python separado de la web. Se lanza todas las noches a las 23:00 (hora de Madrid) y cada lanzamiento decide si empieza el ciclo de la semana, reanuda uno cortado o no hace nada. Cada ciclo abre la web con Chromium con ventana (Playwright), en lotes de 100 tickers del Russell 3000, lee los puntos y el precio de cada empresa, los guarda en MariaDB y, al terminar, envía un email con el resumen y el detalle. El porqué de cada decisión está en [diseno_funcional.md §9](diseno_funcional.md#9-evolución-semanal-de-la-solvencia-de-todo-el-russell-3000).
+Es un proceso Python separado de la web. Se lanza todas las noches a las 23:00 (hora de Madrid) y cada lanzamiento decide si empieza el ciclo de la semana, reanuda uno cortado o no hace nada. Cada ciclo abre la web con Chromium sin ventana (Playwright), en lotes de 100 tickers del Russell 3000, lee los puntos y el precio de cada empresa, los guarda en MariaDB y, al terminar, envía un email con el resumen y el detalle. El porqué de cada decisión está en [diseno_funcional.md §9](diseno_funcional.md#9-evolución-semanal-de-la-solvencia-de-todo-el-russell-3000).
 
 ```
 Task Scheduler (diaria 23:00, hora de Madrid, SYSTEM)
   -> planificacion/run_solvencia_auto.bat -> ejecutar.bat -> principal.py
        universo   (permanentes/russell3000_bruto.csv, cartera de iShares IWV)
-       lotes de 100 -> Chromium con ventana -> https://carlostechinnovation.github.io/finviz_analysis/?sin_cache=1&tickers=...
-                         fichas de Finviz: Playwright las pide a finviz.com y se las da a la pagina (§6.2)
-                         SEC EDGAR: la web las pide a r.jina.ai como siempre (§1)
+       lotes de 100 -> Chromium sin ventana -> https://carlostechinnovation.github.io/finviz_analysis/?sin_cache=1&tickers=...
+                         (la web pide las fichas al proxy propio y la SEC a r.jina.ai; §1)
                       <- marcas data-* de la fila de puntos (§3 paso 0)
        MariaDB  finvizanalysis.solvencia  (fecha, ticker, puntos_solvencia, precio)
        log      C:\finvizanalysis\volatiles\logs\finvizanalysis.log   (traza del ciclo: decide la reanudacion, §6.3)
@@ -274,16 +294,11 @@ Opciones de `principal.py`, que `ejecutar.bat` reenvía:
 
 ### 6.2. Lectura de la web (`modulos/lector`)
 
-- **Interfaz `Lector`.** Tiene una implementación real, `LectorPlaywright`, que crea la factoría `crear_lector(config)` según `lectura.lector`, `lectura.finviz_directo` y `lectura.navegador_visible`. Los tests unitarios usan un lector falso y no salen a Internet; la prueba de humo `tests/test_red.py` sí (§9).
-- **Fichas de Finviz sin proxy** (`modulos/lector/finviz_directo.py`, `lectura.finviz_directo`; mejora FA-FINVIZ-DIRECTO). La web no puede pedir `finviz.com` con `fetch`, porque Finviz no envía `Access-Control-Allow-Origin` (comprobado el 2026-12-22). Por eso usa `r.jina.ai`. Playwright no está sujeto a CORS, así que el lector intercepta las peticiones de la página a `https://r.jina.ai/https://finviz.com/**` (`context.route`), descarga la ficha con el propio contexto del navegador (sus cookies y su User-Agent) y se la entrega a la página con `Access-Control-Allow-Origin: *`. La devuelve en el formato de Jina que ya lee `logica.js`: una línea `[Sector](https://finviz.com/...f=sec_x)` por enlace de cabecera y una `Etiqueta**Valor**` por celda de `.snapshot-table2` (`ficha_a_markdown`). Así la web no cambia, ni para una persona ni para bolsa, y la SEC sigue yendo por Jina.
-  - **Respuestas.** Un 404 de Finviz (ticker inexistente) se entrega como el aviso de Jina `Warning: Target URL returned error 404` (`logica.js:errorDestinoProxy`). Un fallo transitorio (red, timeout, 408, 429 o 5xx; el mismo criterio que `esReintentable`) se devuelve a la página con ese estado: la página reintenta como siempre, y el reintento vuelve a ir directo. Cualquier otro fallo (reto de Cloudflare, página sin la tabla) deja seguir la petición hacia `r.jina.ai`: es el respaldo, y la página se comporta como antes. Al final de cada lote, el log dice cuántas fichas se sirvieron directas, cuántos tickers no existían, cuántos fallos transitorios hubo y cuántas peticiones fueron al proxy, y por qué (`Recuento.resumen`).
-  - **Con ventana** (`lectura.navegador_visible`). Cloudflare, delante de Finviz, responde **403 «Just a moment…»** a Chromium sin ventana, que se anuncia como `HeadlessChrome`. Así lo hizo el 2026-12-22 con el modo headless de Playwright, el headless nuevo de Chromium, Edge y Chrome, y también con `urllib` de Python. Con ventana, Chromium recibe 200: 25 de 25 tickers por la web publicada, 21 campos y el sector en cada uno, ~0,5 s por ficha y sin ningún reto. No se disfraza el navegador (ni User-Agent falso ni complementos *stealth*). Si no puede abrir la ventana, el lector abre Chromium sin ventana y lo avisa en el log; las fichas acaban yendo por Jina.
-  - **Ritmo.** Como mucho una ficha por segundo (`lectura.finviz_directo_intervalo_s`), por cortesía con Finviz. La cola de la página sigue limitando todas sus peticiones a 18 por minuto, así que un lote tarda lo mismo que antes; lo que se gana es que un bloqueo de Jina ya no deja la semana sin fichas.
-  - **Condiciones de uso.** Sigue siendo una lectura automatizada de Finviz, con el mismo volumen que cuando pasaba por Jina (una ficha por empresa y semana).
+- **Interfaz `Lector`.** Tiene una implementación real, `LectorPlaywright`, que crea la factoría `crear_lector(config)` según `lectura.lector`. Los tests unitarios usan un lector falso y no salen a Internet; la prueba de humo `tests/test_red.py` sí (§9).
 - **Qué se lee.** Las marcas del §3 paso 0: el fin de la comparación, el bloqueo del proxy y, por casilla de la fila de puntos, `data-ticker`, `data-puntos`, `data-sin-ficha`, `data-dilucion`, `data-motivo` y **`data-precio`**. Esta última es el campo `Price` de la ficha de Finviz (`logica.js:textoPrecio`), vacío si no hay ficha.
 - **Sin la caché de la web.** `url_lote` añade siempre `sin_cache=1` (§1): el proceso semanal guarda datos recién descargados. Hoy daría igual, porque cada lote abre un Chromium nuevo con el `localStorage` vacío, pero así no depende de cómo se abra el navegador.
 - **Qué se guarda.** Solo las casillas *válidas*: con ficha, con puntos numéricos y con la dilución distinta de `pendiente`. Así, con una página que no terminó a tiempo, nunca se guardan unos puntos a los que todavía podría restarse el −99.
-- **Dónde está Chromium.** Dentro del entorno Conda (`PLAYWRIGHT_BROWSERS_PATH=0`, `modulos/lector/navegador.py`), igual que en bolsa. La tarea programada corre como SYSTEM, que no vería un Chromium instalado en el perfil de otro usuario. Como SYSTEM no tiene escritorio, hay que comprobar en el servidor que Chromium con ventana arranca (§11).
+- **Dónde está Chromium.** Dentro del entorno Conda (`PLAYWRIGHT_BROWSERS_PATH=0`, `modulos/lector/navegador.py`), igual que en bolsa. La tarea programada corre como SYSTEM, que no vería un Chromium instalado en el perfil de otro usuario.
 
 ### 6.3. Traza del ciclo en el log (`modulos/registro`)
 
@@ -396,6 +411,7 @@ Tests:
 npm test                                   # web: node --test tests/*.test.js
 python -m pytest                           # proceso semanal: tests/test_*.py, con la prueba de humo con red (tests/test_red.py)
 FINVIZ_TEST_RED=0 python -m pytest         # sin la prueba con red (p. ej. sin conexion)
+FINVIZ_TEST_RED_URL=http://localhost:8000/ python -m pytest tests/test_red.py   # contra la web local
 FINVIZ_TEST_MARIADB=1 python -m pytest     # incluye la integración con MariaDB (schema finvizanalysis_test, se borra al final)
 ```
 
@@ -403,8 +419,7 @@ Los tests de pytest cubren:
 
 - el universo y la traducción de sectores (GICS y Yahoo) a los de Finviz;
 - la interpretación de las marcas;
-- las fichas de Finviz sin proxy (`test_finviz_directo.py`, sin red): la conversión del HTML al formato de Jina, comprobada con el propio `docs/logica.js` en Node (21 etiquetas, sector y aviso de 404); y qué responde el manejador en cada caso (ficha, 404, transitorio y respaldo por Jina) y el ritmo;
-- la **prueba de humo con red** (`test_red.py`, activa por defecto; `FINVIZ_TEST_RED=0` la desactiva): abre la web publicada con `lectura.tickers_comprobacion` por los dos caminos. Por el del proceso semanal (Finviz directo con ventana, la SEC por Jina), exige que todas las fichas se sirvan directas y que todos los tickers tengan puntos, precio y dilución. Por el de una persona (todo por Jina), exige lo mismo, sin bloqueo. Antes no había ninguna prueba que tocara la red, y por eso el bloqueo de Jina del 2026-12-22 no hizo fallar ningún test. Con ese bloqueo, el segundo camino falla, que es lo que debe hacer: la web publicada no funciona en ese rato. Tarda de 1 a 2 minutos por camino;
+- la **prueba de humo con red** (`test_red.py`, activa por defecto; `FINVIZ_TEST_RED=0` la desactiva). Con `lectura.tickers_comprobacion`, exige tres cosas: que el proxy propio devuelva la ficha con CORS; que la web, abierta como la abre el proceso semanal, dé puntos, precio y dilución de todos, con todas las fichas por el proxy propio; y que el respaldo por Jina (`?sin_proxy_propio`) también funcione. Antes ninguna prueba tocaba la red, y por eso el bloqueo de Jina del 2026-12-22 no hizo fallar ninguna. Mientras Jina bloquee finviz.com, la tercera falla: la web sigue funcionando, pero sin respaldo. `FINVIZ_TEST_RED_URL` prueba una web local antes de publicarla;
 - la decisión diaria, los lotes, el tope del lanzamiento, la repesca, los bloqueos y la reanudación, con reloj y lector falsos;
 - la traza del log (`test_registro.py`) y el lanzamiento de principio a fin (`test_lanzamiento.py`): ciclo nuevo, nada que hacer, reanudación tras un corte y error;
 - los `diff_*`, la tolerancia, el top y el bottom, Spearman y Benjamini-Hochberg;
@@ -421,7 +436,7 @@ Los tests de pytest cubren:
 - **`rutas`**: carpetas de datos (`C:\finvizanalysis\…`, fuera del repositorio), prefijo de los logs (`prefijo_log`), universo (`permanentes\russell3000_bruto.csv`; las rutas relativas parten de la raíz del repositorio) y fichero de secretos.
 - **`bd`**: schema y tabla.
 - **`web.url`**: la web publicada.
-- **`lectura`**: tamaño de lote, esperas, cupo del proxy (con las peticiones máximas por empresa), repesca, bloqueo y tickers de `--comprobar` (`tickers_comprobacion`). También las fichas de Finviz sin proxy (§6.2): `finviz_directo` (`true` en EE. UU.), `navegador_visible` (`true`: Chromium con ventana) y `finviz_directo_intervalo_s` (1 s entre fichas).
+- **`lectura`**: tamaño de lote, esperas, cupo del proxy (con las peticiones máximas por empresa), repesca, bloqueo y tickers de `--comprobar` (`tickers_comprobacion`).
 - **`ciclo`**: días del ciclo (7) y tope de horas por lanzamiento (22).
 - **`analisis`**: umbral 16, máximo 26,31, saturación de los `diff_*`, tolerancia, top N y parámetros de la correlación.
 - **`email`**: activación, mercado del asunto (`mercado: EEUU`, §8), título, objetivo y la ficha a la que enlazan los tickers (`url_ficha`, `fuente_ficha`).
@@ -456,7 +471,6 @@ schtasks /create /tn "FinvizAnalysis_Solvencia_UE_Diaria" /tr "C:\DATOS\GITHUB\f
 - **El día de la semana del ciclo lo fija el primer ciclo.** Para medir el cierre del viernes, el primer lanzamiento con la tabla vacía debe ser un viernes (diseno_funcional §9.3).
 - **Sin solapes.** Un lanzamiento no empieza lotes pasadas 22 h (`ciclo.duracion_max_horas`). Si aun así siguiera en marcha a las 23:00, Task Scheduler no arranca una segunda copia: es su opción por defecto, "no iniciar una instancia nueva". El límite de 72 h que Windows aplica por defecto a las tareas queda muy lejos.
 - **Tras un reinicio del servidor** no hay que hacer nada: el lanzamiento de esa noche reanuda el ciclo.
-- **Chromium con ventana como SYSTEM (por comprobar).** SYSTEM no tiene escritorio a la vista. Hay que lanzar la tarea a mano (`schtasks /run`) y buscar en `finvizanalysis.log` la línea `Finviz directo: N ficha(s) servidas…`. Si aparece `No se pudo abrir Chromium con ventana`, o todas las fichas van «al proxy r.jina.ai» con `HTTP 403 reto de Cloudflare`, la tarea debe ejecutarse con el usuario del servidor y la opción «ejecutar solo cuando el usuario haya iniciado sesión», en vez de `/ru SYSTEM`. Hasta entonces el proceso funciona como antes: las fichas van por Jina.
 - `run_solvencia_auto.bat` llama a `ejecutar.bat` con `< nul`, para que nada espere una tecla.
 - Para consultar, lanzar a mano, deshabilitar o borrar la tarea: `schtasks /query | /run | /change /disable | /delete /tn "FinvizAnalysis_Solvencia_Diaria"` (o `FinvizAnalysis_Solvencia_UE_Diaria`).
 
@@ -485,7 +499,7 @@ Tarea del modo UE (`FinvizAnalysis_Solvencia_UE_Diaria`, diseno_funcional §10.6
 
 ## 13. Limitaciones técnicas del proceso semanal
 
-- **Depende de la web publicada y, para la SEC, de r.jina.ai.** Las fichas de Finviz se leen sin proxy (§6.2); si esa lectura directa no funciona, vuelven a ir por Jina. Si GitHub Pages falla, o Jina falla mientras la lectura directa tampoco funciona, los lotes salen sin ficha. Un bloqueo largo del proxy puede dejar la semana incompleta: lo dice el resumen ("sin ficha", "bloqueos", "no procesados").
+- **Depende de la web publicada, del proxy propio y de r.jina.ai.** Las fichas de Finviz llegan por el proxy propio, con Jina de respaldo, y la SEC por Jina. Si GitHub Pages falla, o el proxy propio y Jina fallan a la vez, los lotes salen sin ficha. Un bloqueo largo del proxy puede dejar la semana incompleta: lo dice el resumen ("sin ficha", "bloqueos", "no procesados").
 - **La puntuación es la de la web publicada en ese momento.** Un cambio en `docs/logica.js` cambia la serie desde la semana siguiente (diseno_funcional §9.8).
 - **Un solo proceso a la vez por mercado.** Dos ejecuciones simultáneas del mismo mercado se repartirían el cupo del proxy y escribirían el mismo JSON de estado: no hay bloqueo entre procesos. Los dos mercados tienen carpetas, logs y tabla propios, así que solo comparten el cupo del proxy, que es por IP; por eso sus horas no se solapan (§11).
 - **Modo UE.** Limitaciones propias en la §14.6.
@@ -534,7 +548,6 @@ La misma web y el mismo proceso semanal para las empresas de BOLSA UE (DAX, CAC 
 | `web.url` | la web publicada | la web publicada con `?mercado=ue` |
 | `lectura.proxy_peticiones_max_por_ticker` | 4 | 3 |
 | `lectura.tickers_comprobacion` | `AAPL`, `MSFT` | `SAP.DE`, `ITX.MC` |
-| `lectura.finviz_directo` y `lectura.navegador_visible` | `true` (fichas de Finviz sin proxy, Chromium con ventana; §6.2) | `false` (todo sale de Yahoo) |
 | `ciclo.duracion_max_horas` | 22 | 3 |
 | `analisis.puntos_maximos` | 26,31 | 25,01 (sin Short Float) |
 | `email.mercado`, `email.objetivo` | `EEUU`, puntos y cambios de todas las empresas | `UE`, puntos y cambios de los 6 índices |

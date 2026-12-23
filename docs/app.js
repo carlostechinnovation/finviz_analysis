@@ -15,6 +15,10 @@
    logica.js) se precargan marcadas esas casillas de "Excluir sectores": las
    empresas de esos sectores no salen en la tabla.
 
+   Las fichas de Finviz se piden primero al proxy propio (proxy/, un
+   Cloudflare Worker) y, si no las da, a r.jina.ai; ?sin_proxy_propio lo
+   salta (ver seccion 5b de logica.js).
+
    La ficha y la dilucion de cada empresa se guardan en localStorage y se
    reutilizan durante CACHE_TTL_MS (20 min) sin volver a pedirlas al proxy;
    ?sin_cache obliga a descargarlo todo (ver seccion 8 de logica.js).
@@ -195,6 +199,9 @@ async function conCache(tipo, ticker, descarga) {
    transitorios (429, 5xx, timeout, respuesta vacia) se reintentan.
    ------------------------------------------------------------------------- */
 const limitadorProxy = creaLimitador(PROXY_MAX_POR_MINUTO, PROXY_VENTANA_MS, PROXY_MAX_SIMULTANEAS);
+// Cola aparte para el proxy propio (logica.js, seccion 5b): no gasta el cupo de r.jina.ai.
+const limitadorPropio = creaLimitador(PROXY_PROPIO_MAX_POR_MINUTO, PROXY_VENTANA_MS, PROXY_PROPIO_MAX_SIMULTANEAS);
+const usarProxyPropio = usaProxyPropio(parametrosURL, esMercadoUE);
 
 /**
  * URL del proxy CORS para una URL de destino.
@@ -308,7 +315,8 @@ function motivoErrorHTTP(r) {
 // Con opciones.silencioso no se anotan los fallos definitivos (p.ej. el 404 de
 // una etiqueta XBRL que la empresa no usa: es lo esperable, no un error).
 // opciones.alFallar(motivo) recibe el motivo final cuando se devuelve null.
-// opciones.cabeceras se envian al proxy en cada intento. Si
+// opciones.cabeceras se envian al proxy en cada intento. opciones.url y
+// opciones.limitador cambian el proxy y su cola (por defecto, r.jina.ai). Si
 // opciones.abandonaSi(r) devuelve true ante una respuesta HTTP de error, se
 // devuelve null al momento, sin anotar nada ni llamar a alFallar: el llamante
 // tiene un plan B (p.ej. repetir la peticion sin X-Target-Selector).
@@ -319,15 +327,16 @@ function motivoErrorHTTP(r) {
  * @param {number} prioridad PRIORIDAD_FINVIZ o PRIORIDAD_SEC.
  * @param {Function} [valida] Validador de la respuesta.
  * @param {{silencioso?:boolean, alFallar?:Function, cabeceras?:Object<string,string>,
- *     abandonaSi?:Function}} [opciones] Opciones de log y de peticion.
+ *     abandonaSi?:Function, url?:string, limitador?:Object}} [opciones] Opciones de log y de peticion.
  * @returns {Promise<string|null>} Texto valido, o null.
  */
 async function pideAlProxy(objetivo, etiqueta, prioridad, valida, opciones) {
     opciones = opciones || {};
-    const url = construyeURLProxy(objetivo);
+    const url = opciones.url || construyeURLProxy(objetivo);
+    const cola = opciones.limitador || limitadorProxy;
     let motivo = "";
     for (let intento = 1; intento <= PROXY_MAX_INTENTOS; intento++) {
-        const r = await limitadorProxy.encola(() => descargaTexto(url, TIMEOUT_MS, opciones.cabeceras), prioridad);
+        const r = await cola.encola(() => descargaTexto(url, TIMEOUT_MS, opciones.cabeceras), prioridad);
         let definitivo = false;
         if (r.texto !== undefined) {
             const fallo = valida ? valida(r.texto) : null;
@@ -338,7 +347,7 @@ async function pideAlProxy(objetivo, etiqueta, prioridad, valida, opciones) {
             if (opciones.abandonaSi && opciones.abandonaSi(r)) return null;
             motivo = r.motivo || motivoErrorHTTP(r);
             definitivo = !esReintentable(r.status);
-            if (r.status === 429) limitadorProxy.pausa(PROXY_PAUSA_429_MS);
+            if (r.status === 429) cola.pausa(PROXY_PAUSA_429_MS);
         }
         if (definitivo) {
             if (!opciones.silencioso) logMsg("  [" + etiqueta + "] [FALLO] " + motivo);
@@ -355,7 +364,10 @@ async function pideAlProxy(objetivo, etiqueta, prioridad, valida, opciones) {
     return null;
 }
 
-// Se pide primero SOLO la tabla de fundamentales (X-Target-Selector, ver
+// La ficha se pide primero al proxy propio (logica.js, seccion 5b), que ya
+// devuelve solo la cabecera y la tabla. Si no la da, salvo que Finviz no
+// conozca el ticker (404, definitivo), se pide a r.jina.ai como sigue.
+// A r.jina.ai se le pide SOLO la tabla de fundamentales (X-Target-Selector, ver
 // SELECTOR_FICHA_FINVIZ en logica.js): sin el, r.jina.ai devuelve a veces solo
 // las noticias de la ficha. Si la pagina no tiene esa tabla (Jina responde 422:
 // ticker inexistente o cambio de HTML de Finviz), se repite sin selector, que es
@@ -369,12 +381,16 @@ async function pideAlProxy(objetivo, etiqueta, prioridad, valida, opciones) {
  */
 async function descargaDatos(ticker) {
     const objetivo = "https://finviz.com/quote.ashx?t=" + encodeURIComponent(ticker) + "&p=d";
-    let datos = null, validos = 0;
+    let datos = null, validos = 0, noExiste = false;
 
     const valida = (cuerpo) => {
-        if (esBusquedaFinviz(cuerpo)) return { motivo: "Finviz no reconoce el ticker", definitivo: true };
+        if (esBusquedaFinviz(cuerpo)) {
+            noExiste = true;
+            return { motivo: "Finviz no reconoce el ticker", definitivo: true };
+        }
         const errorDestino = errorDestinoProxy(cuerpo);
         if (errorDestino) {
+            noExiste = errorDestino === 404;
             return { motivo: "Finviz respondio HTTP " + errorDestino, definitivo: !esReintentable(errorDestino) };
         }
         if (!cuerpo || cuerpo.length < 200) return { motivo: "respuesta vacia" };
@@ -387,12 +403,32 @@ async function descargaDatos(ticker) {
     };
     const alFallar = (motivo) => { motivosFalloFinviz[ticker] = motivo; };
 
+    let texto = null, via = "r.jina.ai";
+    if (usarProxyPropio) {
+        let motivoPropio = "";
+        texto = await pideAlProxy(objetivo, ticker + " proxy propio", PRIORIDAD_FINVIZ, valida, {
+            url: urlProxyPropio(ticker), limitador: limitadorPropio, silencioso: true,
+            alFallar: (motivo) => { motivoPropio = motivo; }
+        });
+        if (texto !== null) {
+            via = "proxy propio";
+        } else if (noExiste) {
+            logMsg("  [" + ticker + "] [FALLO] " + motivoPropio);
+            alFallar(motivoPropio);
+            return null;
+        } else {
+            logMsg("  [" + ticker + "] el proxy propio no dio la ficha (" + motivoPropio + "); se pide a r.jina.ai.");
+        }
+    }
+
     let sinTabla = false;
-    let texto = await pideAlProxy(objetivo, ticker, PRIORIDAD_FINVIZ, valida, {
-        cabeceras: { "X-Target-Selector": SELECTOR_FICHA_FINVIZ },
-        abandonaSi: (r) => (sinTabla = esSinContenidoSelector(r.status, r.cuerpoError)),
-        alFallar: alFallar
-    });
+    if (texto === null) {
+        texto = await pideAlProxy(objetivo, ticker, PRIORIDAD_FINVIZ, valida, {
+            cabeceras: { "X-Target-Selector": SELECTOR_FICHA_FINVIZ },
+            abandonaSi: (r) => (sinTabla = esSinContenidoSelector(r.status, r.cuerpoError)),
+            alFallar: alFallar
+        });
+    }
     if (texto === null && sinTabla) {
         logMsg("  [" + ticker + "] la ficha no trae la tabla " + SELECTOR_FICHA_FINVIZ +
                "; se pide la pagina completa.");
@@ -401,7 +437,7 @@ async function descargaDatos(ticker) {
     if (texto === null) return null;
 
     const sector = extraeSector(texto);
-    logMsg("  [" + ticker + "] [OK] " + validos + " campos reconocidos; sector: " +
+    logMsg("  [" + ticker + "] [OK] " + validos + " campos reconocidos (" + via + "); sector: " +
            (sector ? nombreSector(sector) : "(desconocido)"));
     return { datos: datos, validos: validos, sector: sector };
 }
@@ -1207,9 +1243,21 @@ function anunciaComparacion(tickers, filtros) {
                FUENTE.nombres[CACHE_DILUCION] + " de " + tickers.length + " ticker(s); no se vuelven a pedir.");
     }
     // Las peticiones de la ficha van primero en la cola (peticionesEstimadas de cada fuente).
-    const p = FUENTE.peticionesEstimadas(tickers.length - fichasEnCache, tickers.length - dilucionesEnCache);
+    const nFichas = tickers.length - fichasEnCache, nDiluciones = tickers.length - dilucionesEnCache;
+    const p = FUENTE.peticionesEstimadas(nFichas, nDiluciones);
     if (p.max === 0) {
         logMsg("Todo esta en la cache local: no hace falta descargar nada.");
+        return;
+    }
+    if (usarProxyPropio) {
+        // Las fichas van por la cola del proxy propio y la SEC por la de r.jina.ai, a la vez.
+        const sec = peticionesEstimadas(0, nDiluciones);
+        const fichas = nFichas ? minutosEstimados(nFichas, PROXY_PROPIO_MAX_POR_MINUTO) : 0;
+        const desde = Math.max(fichas, sec.max ? minutosEstimados(sec.min) : 0, 1);
+        const hasta = Math.max(fichas, sec.max ? minutosEstimados(sec.max) : 0, 1);
+        logMsg("Tiempo estimado: entre " + desde + " y " + hasta + " minuto(s): fichas de Finviz por el " +
+               "proxy propio (hasta " + PROXY_PROPIO_MAX_POR_MINUTO + "/minuto) y SEC EDGAR por r.jina.ai (" +
+               PROXY_MAX_POR_MINUTO + "/minuto).");
         return;
     }
     logMsg("Tiempo estimado: entre " + minutosEstimados(p.min) + " y " +

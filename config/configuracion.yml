@@ -32,14 +32,7 @@ web:
   url: "https://carlostechinnovation.github.io/finviz_analysis/"
 
 lectura:
-  lector: playwright          # Chromium de Playwright, instalado dentro del entorno por actualizar_entorno.py
-  # Fichas de Finviz pedidas directamente por el navegador, sin r.jina.ai (que a veces bloquea finviz.com
-  # para todos sus usuarios anonimos); la SEC sigue por r.jina.ai. Si la descarga directa falla, la ficha va
-  # por r.jina.ai como antes. Cloudflare rechaza a Chromium sin ventana: hace falta navegador_visible
-  # (diseno_informatico.md 6.2; mejora FA-FINVIZ-DIRECTO de mejoras.json)
-  finviz_directo: true
-  navegador_visible: true     # Chromium con ventana; si no puede abrirla, sin ventana (y Finviz por r.jina.ai)
-  finviz_directo_intervalo_s: 1   # separacion minima entre dos fichas pedidas a Finviz (cortesia)
+  lector: playwright          # Chromium sin ventana, instalado dentro del entorno por actualizar_entorno.py
   tamano_lote: 100            # tickers por apertura de la pagina
   # Espera maxima por lote de N tickers (minutos), como en bolsa:
   # min(timeout_max_min, max(timeout_min, factor * (peticiones_max_por_ticker * N + 1) / peticiones_por_minuto))

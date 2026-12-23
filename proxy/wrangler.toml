@@ -1,0 +1,9 @@
+# Proxy propio de finviz_analysis: Cloudflare Worker del plan gratuito (sin tarjeta).
+# Despliegue (diseno_informatico.md SS1), desde esta carpeta y en PowerShell:
+#   npx --yes wrangler@3 login      # una vez por equipo
+#   npx --yes wrangler@3 deploy
+# wrangler@3 porque wrangler 4 exige Node 22.19 o superior.
+name = "finviz-ficha"
+main = "src/index.mjs"
+compatibility_date = "2024-09-23"
+workers_dev = true

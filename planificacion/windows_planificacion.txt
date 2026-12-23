@@ -5,17 +5,6 @@
     /ru SYSTEM   -> se ejecuta sin usuario logueado
     /rl HIGHEST  -> privilegios maximos
     /f           -> sobreescribe la tarea si ya existe
-
-  CHROMIUM CON VENTANA (lectura.navegador_visible, desde FA-FINVIZ-DIRECTO):
-    el proceso semanal de EE. UU. abre Chromium con ventana para leer las
-    fichas de Finviz sin proxy (Cloudflare rechaza a Chromium sin ventana).
-    Como SYSTEM no hay escritorio a la vista: tras crear la tarea, lanzarla
-    a mano (schtasks /run) y buscar en finvizanalysis.log la linea
-    "Finviz directo: N ficha(s) servidas". Si dice "No se pudo abrir
-    Chromium con ventana", o que todas van "al proxy r.jina.ai" con
-    "HTTP 403 reto de Cloudflare", crear la tarea con el usuario del
-    servidor (/ru <usuario> /it: solo con la sesion iniciada) en vez de
-    /ru SYSTEM. Mientras tanto funciona como antes (fichas por r.jina.ai).
 ==============================================================
 
 --------------------------------------------------------------

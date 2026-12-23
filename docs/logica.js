@@ -384,6 +384,43 @@ const PROXY_PAUSA_429_MS = 30000;     // si aun asi llega un 429, se para la col
 const PRIORIDAD_FINVIZ = 0;           // las fichas antes que la dilucion (SEC)
 const PRIORIDAD_SEC = 1;
 
+/* -------------------------------------------------------------------------
+   5b) PROXY PROPIO PARA LAS FICHAS DE FINVIZ (proxy/, Cloudflare Worker)
+   r.jina.ai bloquea a veces finviz.com para TODOS sus usuarios anonimos (el
+   2026-12-22, cinco bloqueos seguidos de una hora): sin fichas, ninguna
+   celda se rellena. El Worker de proxy/ pide la ficha a Finviz y devuelve
+   solo la cabecera y la tabla de fundamentales, en el mismo formato que
+   r.jina.ai (extraeDatosMarkdown, extraeSector y errorDestinoProxy no
+   cambian). Las fichas se le piden primero a el; si no la da (salvo un
+   ticker inexistente), se piden a r.jina.ai como antes. SEC EDGAR y Yahoo
+   siguen por r.jina.ai. Con ?sin_proxy_propio en la URL no se usa (pruebas).
+   Tiene su propia cola: no gasta el cupo de r.jina.ai, y como mucho pide una
+   ficha por segundo a Finviz (cortesia).
+   ------------------------------------------------------------------------- */
+const URL_PROXY_PROPIO = "https://finviz-ficha.misproyectostic.workers.dev/";
+const PROXY_PROPIO_MAX_POR_MINUTO = 60;
+const PROXY_PROPIO_MAX_SIMULTANEAS = 2;
+const PARAM_SIN_PROXY_PROPIO = "sin_proxy_propio";
+
+/**
+ * URL del proxy propio para la ficha de un ticker de Finviz.
+ * @param {string} ticker Ticker.
+ * @returns {string} URL del Worker.
+ */
+function urlProxyPropio(ticker) {
+    return URL_PROXY_PROPIO + "?t=" + encodeURIComponent(ticker);
+}
+
+/**
+ * Indica si las fichas de Finviz se piden primero al proxy propio.
+ * @param {URLSearchParams} parametros Parametros de la URL.
+ * @param {boolean} esMercadoUE true en el modo UE (que no usa Finviz).
+ * @returns {boolean} true salvo con ?sin_proxy_propio o en el modo UE.
+ */
+function usaProxyPropio(parametros, esMercadoUE) {
+    return !esMercadoUE && !parametros.has(PARAM_SIN_PROXY_PROPIO);
+}
+
 // Cola con prioridad que no arranca mas de maxPorVentana tareas en cada
 // ventana deslizante de ventanaMs, ni mas de maxSimultaneas a la vez. A igual
 // prioridad, por orden de llegada. "reloj" solo se inyecta en los tests.
@@ -546,10 +583,11 @@ function esBusquedaFinviz(texto) {
 /**
  * Minutos que tardara la cola en despachar n peticiones al ritmo permitido.
  * @param {number} nPeticiones Peticiones previstas.
+ * @param {number} [porMinuto] Ritmo de la cola (por defecto, el de r.jina.ai).
  * @returns {number} Minutos, como minimo 1.
  */
-function minutosEstimados(nPeticiones) {
-    return Math.max(1, Math.ceil(nPeticiones / PROXY_MAX_POR_MINUTO));
+function minutosEstimados(nPeticiones, porMinuto) {
+    return Math.max(1, Math.ceil(nPeticiones / (porMinuto || PROXY_MAX_POR_MINUTO)));
 }
 
 // Cada ficha cuesta 1 peticion a Finviz y cada dilucion de 1 a 3 a SEC EDGAR,
@@ -1275,6 +1313,8 @@ if (typeof module !== "undefined" && module.exports) {
         extraeDatosMarkdown, cuentaConocidos, extraeJSON, ultimoDatoPorFecha, calculaDilucion,
         PROXY_MAX_POR_MINUTO, PROXY_VENTANA_MS, PROXY_MAX_SIMULTANEAS, PROXY_MAX_INTENTOS,
         PROXY_PAUSA_429_MS, PRIORIDAD_FINVIZ, PRIORIDAD_SEC,
+        URL_PROXY_PROPIO, PROXY_PROPIO_MAX_POR_MINUTO, PROXY_PROPIO_MAX_SIMULTANEAS, PARAM_SIN_PROXY_PROPIO,
+        urlProxyPropio, usaProxyPropio,
         creaLimitador, esReintentable, errorDestinoProxy, interpretaErrorProxy, esBusquedaFinviz,
         SELECTOR_FICHA_FINVIZ, esSinContenidoSelector, minutosEstimados, peticionesEstimadas,
         PESOS_FILTROS, PUNTOS_ALERTA_DILUCION, ETIQUETA_VALOR_CONTABLE,

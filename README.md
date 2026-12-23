@@ -2,7 +2,7 @@
 
 Aplicación web estática (HTML + JavaScript, sin backend) que coge **uno o varios tickers** y **la URL de un screener de Finviz**, descarga la ficha de cada empresa y muestra, criterio a criterio, **cuáles cumple y cuáles no** — con una columna por empresa para poder compararlas de un vistazo. Incluye además una alerta independiente de **dilución fuerte** (aumento agresivo de acciones en circulación) basada en datos oficiales de SEC EDGAR, no solo en Finviz.
 
-> ⚠️ **Proyecto educativo.** No es asesoramiento financiero ni una recomendación de inversión. Los datos proceden de [finviz.com](https://finviz.com) y de [SEC EDGAR](https://www.sec.gov/edgar) a través de proxies públicos de terceros y pueden estar incompletos, retrasados o ser erróneos. Úsalo para aprender cómo funcionan los filtros de un screener, no para operar con dinero real.
+> ⚠️ **Proyecto educativo.** No es asesoramiento financiero ni una recomendación de inversión. Los datos proceden de [finviz.com](https://finviz.com) y de [SEC EDGAR](https://www.sec.gov/edgar) a través de un proxy propio (un Cloudflare Worker gratuito, en `proxy/`) y de proxies públicos de terceros y pueden estar incompletos, retrasados o ser erróneos. Úsalo para aprender cómo funcionan los filtros de un screener, no para operar con dinero real.
 
 ## Documentación
 
@@ -33,7 +33,7 @@ python -m http.server 8000
 
 ## Proceso semanal de solvencia (backend)
 
-Aparte de la web, un proceso Python ([diseno_funcional.md §9](diseno_funcional.md#9-evolución-semanal-de-la-solvencia-de-todo-el-russell-3000)) se lanza **cada noche a las 23:00** (hora de Madrid) y, una vez por semana, abre esta misma web con Chromium, que lee las fichas de Finviz sin proxy, para las ~2.600 empresas del **Russell 3000**, en lotes de 100. Si el servidor se reinicia a mitad, el lanzamiento de la noche siguiente reanuda el ciclo desde la última empresa guardada. Guarda la puntuación y el precio de cada empresa en MariaDB (`finvizanalysis.solvencia`) y envía un email:
+Aparte de la web, un proceso Python ([diseno_funcional.md §9](diseno_funcional.md#9-evolución-semanal-de-la-solvencia-de-todo-el-russell-3000)) se lanza **cada noche a las 23:00** (hora de Madrid) y, una vez por semana, abre esta misma web con un navegador sin ventana para las ~2.600 empresas del **Russell 3000**, en lotes de 100. Si el servidor se reinicia a mitad, el lanzamiento de la noche siguiente reanuda el ciclo desde la última empresa guardada. Guarda la puntuación y el precio de cada empresa en MariaDB (`finvizanalysis.solvencia`) y envía un email:
 
 - **Cuerpo:** un resumen ejecutivo con las cifras de la ejecución, las estadísticas de las puntuaciones, el top y el bottom 10 de la semana (con el sector y el nombre de cada empresa), la correlación entre subida de puntos y de precio, y el espacio en disco.
 - **Adjunto:** un HTML con una fila por empresa, con su sector, su nombre, sus variaciones de 1 semana a 12 meses y la correlación entre la variación semanal de los puntos y la del precio la semana siguiente (de rojo a verde). Lleva un buscador por ticker o nombre y los filtros "Con 16 puntos o más" (marcado al abrir) y "Excluir sectores", como el de la web. La tabla se ordena pinchando en la cabecera (al abrir, por la variación de la última semana, de mayor a menor).

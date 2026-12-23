@@ -34,10 +34,6 @@ web:
 
 lectura:
   lector: playwright
-  # El modo UE no pide fichas a Finviz (todo sale de Yahoo): ni Finviz directo ni ventana
-  finviz_directo: false
-  navegador_visible: false
-  finviz_directo_intervalo_s: 1   # sin efecto con finviz_directo: false (mismo esquema que EE. UU.)
   tamano_lote: 100
   # Con 3 peticiones por empresa: 33 min para un lote de 100 (diseno_funcional.md 10.6)
   timeout_min: 20

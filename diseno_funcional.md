@@ -438,7 +438,7 @@ La web despacha como mucho 18 peticiones por minuto al proxy (diseno_informatico
 
 **Repesca.** Tras la pasada principal hay dos rondas, a los 2 y a los 4 minutos, solo con las empresas que siguen sin ficha: los fallos de red llegan a rachas.
 
-**Bloqueos del proxy.** Tras un lote con bloqueo de r.jina.ai se esperan 16 minutos. El bloqueo solía durar unos 15 minutos para todos sus usuarios anónimos, pero el 22-dic-2026 Jina encadenó bloqueos de una hora (diseno_informatico §5). Por eso el proceso semanal ya no pide a Jina las fichas de Finviz: las lee directamente con su navegador, y solo las consultas a la SEC siguen yendo por Jina (diseno_informatico §6.2). Los datos y los puntos son los mismos: la misma ficha de Finviz, leída por otro camino.
+**Bloqueos del proxy.** Tras un lote con bloqueo de r.jina.ai se esperan 16 minutos. El bloqueo solía durar unos 15 minutos para todos sus usuarios anónimos, pero el 22-dic-2026 Jina encadenó bloqueos de una hora (diseno_informatico §5). Desde entonces, las fichas de Finviz se piden primero al proxy propio, con Jina como respaldo, y la SEC sigue yendo por Jina (diseno_informatico §1). Los datos y los puntos son los mismos: la misma ficha de Finviz, leída por otro camino.
 
 ### 9.4. Variaciones `diff_*`
 
