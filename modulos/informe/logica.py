@@ -3,9 +3,9 @@ Informe de cada ejecucion semanal (diseno_funcional.md 9.5-9.6):
 
   - adjunto HTML autocontenido: proyecto, periodo de la ejecucion (primera
     y ultima descarga de empresa), objetivo, los filtros (JavaScript
-    embebido: buscador por ticker, "Con 16 puntos o mas" y "Excluir
-    sectores") y la tabla de DETALLE, una fila por ticker, ordenada por
-    diff_last_week descendente y reordenable pinchando en la cabecera;
+    embebido: buscador por ticker, "Con 16 puntos o mas", "Ocultar las que
+    no tienen dato en esta ejecucion" y "Excluir sectores") y la tabla de
+    DETALLE, una fila por ticker, ordenada por diff_last_week descendente y reordenable pinchando en la cabecera;
   - cuerpo del email (HTML y texto plano): el resumen ejecutivo, en
     secciones "TITULO: texto" con vinetas.
 
@@ -13,7 +13,8 @@ Colores de la tabla de detalle:
   - puntos >= umbral: escala de verdes, mas intensa cuantos mas puntos (del
     umbral al maximo teorico); por debajo: fondo gris claro;
   - diff_*: rojos si son negativos y verdes si son positivos, mas intensos
-    cuanto mayor es |diff|, saturando en analisis.saturacion_diff_pct.
+    cuanto mayor es |diff|, saturando en analisis.saturacion_diff_pct;
+  - empresas sin dato en esta ejecucion (se muestra el ultimo conocido): todo en gris.
 """
 import datetime as dt
 import math
@@ -33,6 +34,7 @@ BLANCO = (255, 255, 255)
 VERDE_CLARO, VERDE_OSCURO = (226, 244, 224), (27, 122, 53)
 ROJO_OSCURO = (183, 28, 28)
 GRIS_CLARO = "#ececec"
+ESTILO_ANTIGUA = f"background:{GRIS_CLARO};color:#555"   # empresa sin dato en esta ejecucion
 # Ficha de cada empresa, enlazada desde el ticker de las tablas del cuerpo del email
 # (email.url_ficha; en la UE, la de Yahoo) y nombre de la fuente en los textos (email.fuente_ficha)
 URL_FICHA_FINVIZ = "https://finviz.com/stock?t={ticker}&p=w"
@@ -119,6 +121,11 @@ def estilo_puntos(puntos, umbral: float, maximo: float) -> tuple[str, str]:
     t = (puntos - umbral) / (maximo - umbral) if maximo > umbral else 1.0
     fondo = _mezcla(VERDE_CLARO, VERDE_OSCURO, t)
     return f"background:{_hex(fondo)};color:{_texto_sobre(fondo)}", numero(puntos)
+
+
+def es_antigua(fecha, fecha_ejecucion) -> bool:
+    """El ultimo dato de la empresa es de una ejecucion anterior a la del informe."""
+    return pd.Timestamp(fecha) < pd.Timestamp(fecha_ejecucion)
 
 
 def _estilo_divergente(valor: float, saturacion: float) -> str:
@@ -369,6 +376,7 @@ fieldset.filtro{border:1px solid #d0d0d0}fieldset.filtro label{display:inline-bl
 #detalle th,#detalle td{white-space:nowrap;padding:2px 5px;font-size:12px}
 #detalle th button{all:unset;cursor:pointer}#detalle th button:hover{text-decoration:underline}
 #detalle th button:focus-visible{outline:2px solid #1a1a1a}
+#detalle tr[data-antigua="1"] td{color:#555;font-style:italic}
 #detalle td.nombre{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 #detalle th.larga{white-space:normal;min-width:170px;max-width:230px}
 #detalle th button::after{content:"\\2195";margin-left:4px;color:#767676}
@@ -420,7 +428,8 @@ def nombre_adjunto(r: Resumen) -> str:
 
 
 # Filtros del adjunto, que se suman: ticker que empieza por lo escrito o nombre
-# que lo contiene (sin distinguir mayusculas), casilla "Con N puntos o mas" y, como en la web, una
+# que lo contiene (sin distinguir mayusculas), casilla "Con N puntos o mas", casilla
+# que oculta las empresas sin dato en esta ejecucion y, como en la web, una
 # casilla por sector que oculta sus empresas (las de sector desconocido no se
 # ocultan nunca). El contador dice cuantas de las buscadas oculta cada filtro,
 # para que no parezca que faltan.
@@ -428,23 +437,27 @@ JS_FILTROS = """
 (function(){
   var caja=document.getElementById('buscar'),cuenta=document.getElementById('cuenta');
   var solventes=document.getElementById('solo_solventes'),sectores=document.getElementById('sectoresExcluidos');
+  var antiguas=document.getElementById('ocultar_antiguas');
   var filas=document.querySelectorAll('#detalle tbody tr');
   function filtra(){
-    var q=caja.value.trim().toUpperCase(),n=0,pocos=0,porSector=0,excluidos={};
+    var q=caja.value.trim().toUpperCase(),n=0,viejas=0,pocos=0,porSector=0,excluidos={};
     var marcadas=sectores.querySelectorAll('input:checked');
     for(var j=0;j<marcadas.length;j++)excluidos[marcadas[j].value]=true;
     for(var i=0;i<filas.length;i++){
       var f=filas[i],ver=f.getAttribute('data-ticker').indexOf(q)===0||f.getAttribute('data-nombre').indexOf(q)!==-1;
-      if(ver&&solventes.checked&&f.getAttribute('data-solvente')!=='1'){ver=false;pocos++;}
+      if(ver&&antiguas.checked&&f.getAttribute('data-antigua')==='1'){ver=false;viejas++;}
+      else if(ver&&solventes.checked&&f.getAttribute('data-solvente')!=='1'){ver=false;pocos++;}
       else if(ver&&excluidos[f.getAttribute('data-sector')]===true){ver=false;porSector++;}
       f.style.display=ver?'':'none';if(ver)n++;
     }
     var ocultas=[];
+    if(viejas)ocultas.push(viejas+' sin dato en esta ejecuci\u00f3n');
     if(pocos)ocultas.push(pocos+' por tener menos de '+solventes.value+' puntos');
     if(porSector)ocultas.push(porSector+' por sector excluido');
-    cuenta.textContent=n+' de '+filas.length+' empresas'+(ocultas.length?' (ocultas: '+ocultas.join(' y ')+')':'');
+    cuenta.textContent=n+' de '+filas.length+' empresas'+(ocultas.length?' (ocultas: '+ocultas.join(', ')+')':'');
   }
   caja.addEventListener('input',filtra);solventes.addEventListener('change',filtra);
+  antiguas.addEventListener('change',filtra);
   sectores.addEventListener('change',filtra);filtra();
 })();
 """
@@ -502,7 +515,7 @@ def _celda_numero(valor, texto: str, estilo: str = "", nota: str = "") -> str:
     return f'<td class="n" data-v="{exacto}" style="{estilo}"{titulo}>{escape(texto)}</td>'
 
 
-def _filtros_html(umbral: str) -> str:
+def _filtros_html(umbral: str, n_antiguas: int) -> str:
     """Controles de los filtros. autocomplete=off: al recargar, el navegador vuelve a los valores de partida."""
     casillas = "".join(f'<label><input type="checkbox" value="{codigo}" autocomplete="off"> {escape(nombre)}</label>'
                        for codigo, nombre in SECTORES_FINVIZ.items())
@@ -510,6 +523,8 @@ def _filtros_html(umbral: str) -> str:
             '<input id="buscar" type="search" autocomplete="off" placeholder="p. ej. AAPL o apple"></div>'
             f'<div class="filtro"><label><input id="solo_solventes" type="checkbox" value="{umbral}" '
             f'autocomplete="off" checked> Con {umbral} puntos o más</label></div>'
+            '<div class="filtro"><label><input id="ocultar_antiguas" type="checkbox" autocomplete="off" checked> '
+            f'Ocultar las que no tienen dato en esta ejecución ({n_antiguas})</label></div>'
             f'<fieldset id="sectoresExcluidos" class="filtro"><legend>Excluir sectores</legend>{casillas}</fieldset>'
             '<p id="cuenta" class="nota"></p>')
 
@@ -518,12 +533,17 @@ def adjunto_html(r: Resumen) -> str:
     """Pagina autocontenida con la tabla de DETALLE, sus filtros y su cabecera ordenable."""
     columnas = {"ticker": "texto", COLUMNA_SECTOR: "texto", COLUMNA_NOMBRE: "texto", "puntos_solvencia": "numero",
                 "fecha": "fecha", **dict.fromkeys(HORIZONTES, "numero"), CABECERA_CORRELACION: "numero"}
-    filas = []
+    filas, n_antiguas = [], 0
     for fila in r.detalle.itertuples(index=False):
         d = fila._asdict()
         enlace = (f'<a href="{escape(url_web_tickers(r.url_web, d["ticker"]))}">{escape(d["ticker"])}</a>'
                   if r.url_web else escape(d["ticker"]))
         estilo, texto = estilo_puntos(d["puntos_solvencia"], r.umbral, r.maximo)
+        antigua = es_antigua(d["fecha"], r.fecha)
+        n_antiguas += antigua
+        if antigua and texto:
+            estilo = ESTILO_ANTIGUA
+        nota_fecha = ' title="Sin dato en esta ejecución: es el último conocido"' if antigua else ""
         sector = r.sectores.get(d["ticker"])
         solvente = not _vacio(d["puntos_solvencia"]) and d["puntos_solvencia"] >= r.umbral
         sin_sector = "" if sector in SECTORES_FINVIZ else ' data-v=""'   # al ordenar, como las celdas sin dato
@@ -531,22 +551,30 @@ def adjunto_html(r: Resumen) -> str:
         celdas = [f"<td>{enlace}</td>", f"<td{sin_sector}>{escape(nombre_sector(sector))}</td>",
                   f'<td class="nombre" title="{escape(nombre)}">{escape(nombre)}</td>',
                   _celda_numero(d["puntos_solvencia"], texto, estilo),
-                  f"<td>{pd.Timestamp(d['fecha']):%Y-%m-%d}</td>"]
+                  f"<td{nota_fecha}>{pd.Timestamp(d['fecha']):%Y-%m-%d}</td>"]
         for h in HORIZONTES:
             estilo, texto = estilo_diff(d[h], r.saturacion)
+            if antigua and texto:
+                estilo = ESTILO_ANTIGUA
             celdas.append(_celda_numero(d[h], texto, estilo))
         correlacion, significativa = d.get(COLUMNA_CORRELACION), d.get(COLUMNA_CORRELACION_SIGNIFICATIVA)
         estilo, texto = estilo_correlacion(correlacion, significativa)
         celdas.append(_celda_numero(correlacion, texto, estilo, nota_correlacion(
             d.get(COLUMNA_CORRELACION_N), significativa, r.correlaciones.min_pares)))
         filas.append(f'<tr data-ticker="{escape(str(d["ticker"]).upper())}" data-nombre="{escape(nombre.upper())}" '
-                     f'data-sector="{sector or ""}" data-solvente="{int(solvente)}">' + "".join(celdas) + "</tr>")
+                     f'data-sector="{sector or ""}" data-solvente="{int(solvente)}" data-antigua="{int(antigua)}">'
+                     + "".join(celdas) + "</tr>")
     th = "".join(_cabecera_ordenable(c, tipo) for c, tipo in columnas.items())
     umbral = numero(r.umbral, 0)
+    empresas = f"{len(r.detalle) - n_antiguas} empresas con dato en esta ejecución"
+    if n_antiguas:
+        empresas += f" y {n_antiguas} con un dato anterior"
     leyenda = [
         f"Puntos: gris si < {umbral}; escala de verdes >= {umbral}. Máximo teórico: {numero(r.maximo)}",
         "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, "
         "1, 3, 6, 9 y 12 meses. Colores rojo a verde.",
+        "En gris y cursiva: empresas sin dato en esta ejecución. Se muestra el último conocido, con su fecha, y sus "
+        "diferenciales son los de entonces.",
         f"{CABECERA_CORRELACION}: rho de Spearman, con todo el histórico de cada empresa, entre la variación "
         "SEMANAL de los puntos y la del precio la SEMANA SIGUIENTE. Colores rojo (negativa), blanco (0) y verde "
         f"(positiva); {MARCA_SIGNIFICATIVA} = significativa tras Benjamini-Hochberg. Requiere al menos "
@@ -559,9 +587,9 @@ def adjunto_html(r: Resumen) -> str:
             f"<h1>PROYECTO: {escape(r.titulo)}</h1>"
             f"<p><b>EJECUCIÓN:</b> {escape(periodo(r))}</p>"
             f"<p><b>OBJETIVO:</b> {escape(r.objetivo)}</p>"
-            f"<h3>DETALLE ({len(r.detalle)} empresas)</h3>"
+            f"<h3>DETALLE ({empresas})</h3>"
             + "".join(f'<p class="nota">{escape(t)}</p>' for t in leyenda) +
-            _filtros_html(umbral) +
+            _filtros_html(umbral, n_antiguas) +
             # marco con scroll: cada empresa ocupa una sola linea aunque la ventana sea estrecha
             f'<div class="marco"><table id="detalle"><thead><tr>{th}</tr></thead>'
             f'<tbody>{"".join(filas)}</tbody></table></div>'

@@ -538,12 +538,12 @@ async function resuelveCIK(ticker) {
 // us-gaap:CommonStockSharesOutstanding, y otras dejaron de usar una hace anios).
 // Si una etiqueta no da una comparacion valida (no existe -> 404 del destino,
 // datos viejos, sin dos fechas separadas ~1 anio, error de escala) se pasa a
-// la siguiente. Devuelve { r, ruta } o null.
+// la siguiente. Devuelve { r, ruta, puntos } o null.
 /**
  * Busca en la SEC una serie de acciones en circulacion reciente y coherente.
  * @param {string} cik CIK de la empresa (10 digitos).
  * @param {string} ticker Ticker, para el log.
- * @returns {Promise<{r:Object, ruta:string}|null>} Dilucion y etiqueta XBRL.
+ * @returns {Promise<{r:Object, ruta:string, puntos:Array}|null>} Dilucion, etiqueta XBRL y su serie.
  */
 async function buscaDilucionSEC(cik, ticker) {
     for (const ruta of XBRL_TAGS_SHARES) {
@@ -558,9 +558,33 @@ async function buscaDilucionSEC(cik, ticker) {
         const shares = json && json.units && json.units.shares;
         const puntos = Array.isArray(shares) ? shares : [];
         const r = calculaDilucion(puntos, Date.now());
-        if (r) return { r: r, ruta: ruta };
+        if (r) return { r: r, ruta: ruta, puntos: puntos };
     }
     return null;
+}
+
+// Solo se llama si salta la alerta: cuesta una peticion mas (el grafico de
+// Yahoo, el mismo del modo UE, que el proxy propio ya admite). Si Yahoo no
+// responde se mantiene la alerta y el log avisa de que esta sin comprobar.
+/**
+ * Descarta que una alerta de dilucion sea en realidad un split.
+ * @param {string} ticker Ticker de la empresa.
+ * @param {{r:Object, puntos:Array}} hallado Salida de buscaDilucionSEC, con alerta.
+ * @returns {Promise<Object>} Dilucion ajustada por splits, o la original si no hay nada que ajustar.
+ */
+async function descuentaSplits(ticker, hallado) {
+    // Yahoo escribe las clases con guion (BRK-B)
+    const texto = await pideYahoo(urlGraficoYahoo(ticker.replace(".", "-")), ticker + " splits",
+        validaGraficoYahoo, new Set());
+    if (texto === null) {
+        logMsg("  [" + ticker + "] Dilucion: sin los splits de Yahoo; la alerta queda sin comprobar.");
+        return hallado.r;
+    }
+    const ajustada = calculaDilucionConSplits(hallado.puntos, splitsYahoo(extraeJSON(texto)), Date.now());
+    if (!ajustada) return hallado.r;
+    logMsg("  [" + ticker + "] Dilucion: +" + hallado.r.pct.toFixed(1) + "% sin descontar el split; con las " +
+           "cifras ajustadas, " + (ajustada.pct >= 0 ? "+" : "") + ajustada.pct.toFixed(1) + "%.");
+    return ajustada;
 }
 
 // Orquesta la comprobacion completa para un ticker. Nunca lanza: si algo
@@ -589,7 +613,7 @@ async function compruebaDilucion(ticker) {
                    "habitual en empresas con varias clases de accion).");
             return null;
         }
-        const r = hallado.r;
+        const r = hayAlertaDilucion(hallado.r) ? await descuentaSplits(ticker, hallado) : hallado.r;
         logMsg("  [" + ticker + "] Dilucion (" + hallado.ruta + "): acciones en circulacion " +
                r.anterior.val.toLocaleString() + " (" + r.anterior.end + ") -> " +
                r.actual.val.toLocaleString() + " (" + r.actual.end + ") = " +
@@ -1083,7 +1107,8 @@ function pintaFilaPuntos(columnas, puntos, resultadosPorTicker) {
 function celdaDilucion(d) {
     if (d === undefined) return celda("(pendiente)", "na");
     if (!d) return celda(TEXTO_DILUCION_SIN_DATOS, "nok-1");
-    const pctTexto = (d.pct >= 0 ? "+" : "") + d.pct.toFixed(1) + "%";
+    const pctTexto = (d.pct >= 0 ? "+" : "") + d.pct.toFixed(1) + "%" +
+        (d.ajustadaPorSplit ? " (split descontado)" : "");
     if (hayAlertaDilucion(d)) {
         return celda("ALERTA POR DILUCI\u00d3N: " + pctTexto + " en 1 a\u00f1o", "nok-" + NIVEL_MAXIMO + " dilucion-alerta");
     }

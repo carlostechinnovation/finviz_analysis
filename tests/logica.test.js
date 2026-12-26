@@ -10,6 +10,7 @@ const assert = require("node:assert/strict");
 const {
     aNumero, compara, buscaValor, buscaDescripcion,
     extraeDatosMarkdown, cuentaConocidos, extraeJSON, ultimoDatoPorFecha, calculaDilucion,
+    esFactorDeSplit, ajustaPorSplits, calculaDilucionConSplits,
     normaliza, limpia, ALIAS,
     creaLimitador, esReintentable, errorDestinoProxy, interpretaErrorProxy, esBusquedaFinviz,
     minutosEstimados, SELECTOR_FICHA_FINVIZ, esSinContenidoSelector,
@@ -401,4 +402,48 @@ test("calculaDilucion: un split (IESC 2x1) no es dilucion: compara cifras ya ree
     assert.equal(r.anterior.val, 39708926);
     assert.equal(r.actual.val, 39830795);
     assert.ok(Math.abs(r.pct - 0.3) < 0.1, "pct = " + r.pct);
+});
+
+// Un 10-Q solo compara el balance con el cierre del ejercicio: el trimestre de
+// hace un anio no se reexpresa. Cifras inventadas, split 10x1 el 2025-11-17.
+const TRIMESTRAL_SPLIT = [
+    { end: "2025-09-30", val: 424000000, form: "10-Q", filed: "2025-10-20" },
+    { end: "2025-12-31", val: 4230000000, form: "10-Q", filed: "2026-10-20" },
+    { end: "2026-09-30", val: 4200000000, form: "10-Q", filed: "2026-10-20" }
+];
+const SPLIT_10X1 = [{ ms: Date.UTC(2025, 10, 17, 14, 30), factor: 10 }];
+const HOY_SPLIT = new Date("2026-12-26");
+
+test("calculaDilucionConSplits: un trimestre sin reexpresar tras un split no es dilucion", () => {
+    assert.ok(calculaDilucion(TRIMESTRAL_SPLIT, HOY_SPLIT).pct > 800, "sin ajustar salta la falsa alerta");
+    const r = calculaDilucionConSplits(TRIMESTRAL_SPLIT, SPLIT_10X1, HOY_SPLIT);
+    assert.equal(r.ajustadaPorSplit, true);
+    assert.equal(r.anterior.val, 4240000000);
+    assert.ok(Math.abs(r.pct + 0.94) < 0.01, "pct = " + r.pct);
+});
+
+test("calculaDilucionConSplits: una dilucion real sigue en alerta aunque ademas haya split", () => {
+    const emision = TRIMESTRAL_SPLIT.map(p => p.end === "2026-09-30" ? { ...p, val: 5936000000 } : p);
+    const r = calculaDilucionConSplits(emision, SPLIT_10X1, HOY_SPLIT);
+    assert.ok(Math.abs(r.pct - 40) < 0.01, "pct = " + r.pct);
+});
+
+test("ajustaPorSplits: no ajusta dos veces lo que un informe posterior ya reexpreso (IESC)", () => {
+    const split = [{ ms: Date.UTC(2026, 7, 14, 13, 30), factor: 2 }];
+    const r = ajustaPorSplits(IESC_SHARES, split);
+    assert.equal(r.find(p => p.end === "2025-09-30").val, 39708926);
+    assert.equal(r.find(p => p.end === "2026-06-30").val, 2 * 19924339);
+    assert.equal(calculaDilucionConSplits(IESC_SHARES, split, new Date("2026-11-24")), null, "nada que corregir");
+});
+
+test("calculaDilucionConSplits: sin splits, o con una escision, no cambia nada", () => {
+    assert.equal(calculaDilucionConSplits(TRIMESTRAL_SPLIT, [], HOY_SPLIT), null);
+    const escision = [{ ms: Date.UTC(2026, 3, 2), factor: 1.253 }];
+    assert.equal(calculaDilucionConSplits(TRIMESTRAL_SPLIT, escision, HOY_SPLIT), null);
+    assert.deepEqual(ajustaPorSplits(undefined, SPLIT_10X1), []);
+});
+
+test("esFactorDeSplit: fracciones sencillas si, factores de escision no", () => {
+    for (const f of [10, 2, 1.5, 1.05, 4 / 3, 0.1, 1 / 30]) assert.equal(esFactorDeSplit(f), true, String(f));
+    for (const f of [1.281, 1.253, 0, -2, NaN, Infinity]) assert.equal(esFactorDeSplit(f), false, String(f));
 });

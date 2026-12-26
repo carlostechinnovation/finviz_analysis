@@ -99,9 +99,9 @@ const ALIAS = {
 // Caso real verificado: BFRI tiene EPS Y/Y TTM +73% en Finviz (pasa ese
 // filtro) pero sus acciones en circulacion subieron +40% en un anio segun
 // SEC EDGAR (10.14M en 2025-06-30 -> 14.21M en 2026-06-30).
-// LIMITACION CONOCIDA: los datos "as filed" de SEC EDGAR no se reexpresan
-// tras un split. Un split directo (no dilucion real) puede disparar esta
-// alerta como falso positivo.
+// Los datos "as filed" de SEC EDGAR anteriores a un split no siempre se
+// reexpresan: si salta la alerta, se ajustan con los splits de Yahoo
+// (calculaDilucionConSplits) para que un split no parezca una dilucion.
 const UMBRAL_DILUCION_PCT = 20;         // % de aumento en ~1 anio = dilucion fuerte
 const TOLERANCIA_DILUCION_DIAS = 120;   // margen para localizar el dato de "hace 1 anio"
 // El dato mas reciente no puede tener mas de ~18 meses: un 10-K anual mas el
@@ -366,6 +366,62 @@ function calculaDilucion(puntos, hoy) {
     const pct = ((actual.val - anterior.val) / anterior.val) * 100;
     if (pct <= CAIDA_MAX_CREIBLE_PCT) return null;
     return { pct: pct, actual: actual, anterior: anterior };
+}
+
+// Yahoo anota tambien las escisiones (spin-offs) como splits, con factores como
+// 1281:1000. No cambian el numero de acciones: ajustar por ellas taparia una
+// dilucion real. Un split de verdad es una fraccion sencilla (10:1, 3:2, 21:20).
+const DENOMINADOR_MAX_SPLIT = 20;
+
+/**
+ * Indica si un factor es el de un split de acciones (fraccion sencilla).
+ * @param {number} factor Acciones nuevas por cada antigua (0.1 en un 1x10).
+ * @returns {boolean} true si el factor o su inverso es n/k con k <= DENOMINADOR_MAX_SPLIT.
+ */
+function esFactorDeSplit(factor) {
+    if (!isFinite(factor) || factor <= 0) return false;
+    const f = factor >= 1 ? factor : 1 / factor;
+    for (let k = 1; k <= DENOMINADOR_MAX_SPLIT; k++) {
+        if (Math.abs(f * k - Math.round(f * k)) < 1e-6) return true;
+    }
+    return false;
+}
+
+/**
+ * Pasa a acciones de hoy una serie de SEC EDGAR: un solo dato por fecha (el del
+ * informe mas reciente), multiplicado por los splits posteriores a la
+ * presentacion de ese informe. Manda la fecha de presentacion y no la del dato:
+ * un informe presentado tras el split ya trae las fechas antiguas ajustadas
+ * (caso IESC) y ajustarlas otra vez las duplicaria.
+ * @param {Array<{end:string,val:number,filed?:string}>} puntos Serie XBRL.
+ * @param {Array<{ms:number, factor:number}>} splits Salida de splitsYahoo.
+ * @returns {Array<{end:string,val:number,filed:(string|undefined)}>} Serie ajustada.
+ */
+function ajustaPorSplits(puntos, splits) {
+    if (!Array.isArray(puntos)) return [];
+    const reales = splits.filter(s => esFactorDeSplit(s.factor))
+        .map(s => ({ fecha: new Date(s.ms).toISOString().slice(0, 10), factor: s.factor }));
+    return ultimoDatoPorFecha(puntos.filter(p => p && p.end && typeof p.val === "number" && p.val > 0)).map(p => {
+        const presentado = String(p.filed || p.end);
+        let val = p.val;
+        for (const s of reales) if (presentado < s.fecha) val *= s.factor;
+        return { end: p.end, val: val, filed: p.filed };
+    });
+}
+
+/**
+ * Dilucion descontando los splits. Si el ajuste no cambia nada o no da una
+ * comparacion fiable, devuelve null y vale el calculo sin ajustar.
+ * @param {Array<{end:string,val:number,filed?:string}>} puntos Serie XBRL.
+ * @param {Array<{ms:number, factor:number}>} splits Salida de splitsYahoo.
+ * @param {number|Date} hoy Fecha de referencia.
+ * @returns {{pct:number,actual:Object,anterior:Object,ajustadaPorSplit:boolean}|null} Dilucion ajustada, o null.
+ */
+function calculaDilucionConSplits(puntos, splits, hoy) {
+    const sinAjustar = calculaDilucion(puntos, hoy);
+    const r = calculaDilucion(ajustaPorSplits(puntos, splits), hoy);
+    if (!sinAjustar || !r || Math.abs(r.pct - sinAjustar.pct) < 1e-6) return null;
+    return { pct: r.pct, actual: r.actual, anterior: r.anterior, ajustadaPorSplit: true };
 }
 
 /* -------------------------------------------------------------------------
@@ -1364,6 +1420,7 @@ if (typeof module !== "undefined" && module.exports) {
         ETIQUETAS_CONOCIDAS,
         normaliza, limpia, aNumero, compara, buscaValor, buscaDescripcion,
         extraeDatosMarkdown, cuentaConocidos, extraeJSON, ultimoDatoPorFecha, calculaDilucion,
+        esFactorDeSplit, ajustaPorSplits, calculaDilucionConSplits,
         PROXY_MAX_POR_MINUTO, PROXY_VENTANA_MS, PROXY_MAX_SIMULTANEAS, PROXY_MAX_INTENTOS,
         PROXY_PAUSA_429_MS, PRIORIDAD_FINVIZ, PRIORIDAD_SEC,
         URL_PROXY_PROPIO, PROXY_PROPIO_MAX_POR_MINUTO, PROXY_PROPIO_MAX_SIMULTANEAS, PARAM_SIN_PROXY_PROPIO,

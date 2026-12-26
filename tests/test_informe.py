@@ -122,7 +122,7 @@ def test_adjunto_filtros_y_scroll(tmp_path):
     html = adjunto_html(_resumen(tmp_path))
     assert '<input id="buscar"' in html and "<script>" in html and "indexOf(q)===0" in html
     assert "Buscar ticker o nombre: " in html
-    assert re.findall(r'<tr data-ticker="([A-Z]+)" data-nombre="([^"]*)" data-sector="(\w*)" data-solvente="([01])">',
+    assert re.findall(r'<tr data-ticker="([A-Z]+)" data-nombre="([^"]*)" data-sector="(\w*)" data-solvente="([01])" data-antigua="0">',
                       html) == [("AAA", "ALPHA HOLDINGS INC", "technology", "1"), ("CCC", "", "", "1"),
                                 ("BBB", "BETA &amp; CO", "realestate", "0")]
     assert "<td>Technology</td>" in html and "<td>Real Estate</td>" in html and '<td data-v="">(desconocido)</td>' in html
@@ -133,6 +133,46 @@ def test_adjunto_filtros_y_scroll(tmp_path):
     assert "<legend>Excluir sectores</legend>" in casillas and "checked" not in casillas
     assert re.findall(r'value="(\w+)"', casillas) == list(SECTORES_FINVIZ)
     assert '<div class="marco"><table id="detalle">' in html and "white-space:nowrap" in html
+
+
+def _con_antigua(r):
+    """CCC pasa a tener su ultimo dato (17 puntos, solvente) en la ejecucion anterior."""
+    r.detalle["fecha"] = pd.to_datetime(r.detalle["fecha"])
+    r.detalle.loc[r.detalle["ticker"] == "CCC", "fecha"] = pd.Timestamp("2026-11-21")
+    return r
+
+
+def test_adjunto_empresas_sin_dato_en_esta_ejecucion(tmp_path):
+    """Van en gris, con aviso en la fecha, ocultas de partida y aparte en el recuento."""
+    html = adjunto_html(_resumen(tmp_path))
+    assert "<h3>DETALLE (3 empresas con dato en esta ejecución)</h3>" in html and 'data-antigua="1">' not in html
+    html = adjunto_html(_con_antigua(_resumen(tmp_path)))
+    assert "<h3>DETALLE (2 empresas con dato en esta ejecución y 1 con un dato anterior)</h3>" in html
+    assert re.search(r'<input id="ocultar_antiguas" type="checkbox" autocomplete="off" checked> '
+                     r"Ocultar las que no tienen dato en esta ejecución \(1\)</label>", html)
+    fila = re.search(r'<tr data-ticker="CCC"[^>]*data-antigua="1">.*?</tr>', html).group(0)
+    assert f'style="background:{GRIS_CLARO};color:#555">17,00<' in fila          # solvente, pero sin verde
+    assert f'style="background:{GRIS_CLARO};color:#555">-15,0 %<' in fila
+    assert '<td title="Sin dato en esta ejecución: es el último conocido">2026-11-21</td>' in fila
+
+
+def test_adjunto_oculta_antiguas_en_el_navegador(tmp_path, monkeypatch):
+    playwright = pytest.importorskip("playwright.sync_api")
+    monkeypatch.setenv(VARIABLE, DENTRO_DEL_ENTORNO)
+    ruta = tmp_path / "adjunto.html"
+    ruta.write_text(adjunto_html(_con_antigua(_resumen(tmp_path))), encoding="utf-8")
+    with playwright.sync_playwright() as pw:
+        try:
+            navegador = pw.chromium.launch(headless=True)
+        except playwright.Error:
+            pytest.skip("Chromium no esta instalado")
+        pagina = navegador.new_page()
+        pagina.goto(ruta.as_uri())
+        assert pagina.inner_text("#cuenta") == ("1 de 3 empresas (ocultas: 1 sin dato en esta ejecución, "
+                                                "1 por tener menos de 16 puntos)")
+        pagina.uncheck("#ocultar_antiguas")
+        assert pagina.inner_text("#cuenta") == "2 de 3 empresas (ocultas: 1 por tener menos de 16 puntos)"
+        navegador.close()
 
 
 def test_adjunto_filtros_en_el_navegador(tmp_path, monkeypatch):
@@ -156,7 +196,7 @@ def test_adjunto_filtros_en_el_navegador(tmp_path, monkeypatch):
 
         assert estado() == (["AAA", "CCC"], "2 de 3 empresas (ocultas: 1 por tener menos de 16 puntos)")
         pagina.check('#sectoresExcluidos input[value="technology"]')   # CCC, sin sector, no se oculta
-        assert estado() == (["CCC"], "1 de 3 empresas (ocultas: 1 por tener menos de 16 puntos y "
+        assert estado() == (["CCC"], "1 de 3 empresas (ocultas: 1 por tener menos de 16 puntos, "
                                      "1 por sector excluido)")
         pagina.uncheck("#solo_solventes")
         assert estado() == (["CCC", "BBB"], "2 de 3 empresas (ocultas: 1 por sector excluido)")
@@ -199,6 +239,7 @@ def test_adjunto_orden_en_el_navegador(tmp_path, monkeypatch):
         pagina = navegador.new_page()
         pagina.goto(ruta.as_uri())
         pagina.uncheck("#solo_solventes")
+        pagina.uncheck("#ocultar_antiguas")                                    # DDD es de la ejecucion anterior
 
         def orden(columna=None):
             if columna:

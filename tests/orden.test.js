@@ -536,6 +536,11 @@ test("app.js: dilucion sin datos en rojo con '(SIN DATOS: ver a mano)'", () => {
     assert.equal(app.includes('celda("N/D"'), false);
 });
 
+test("app.js: una alerta de dilucion se contrasta con los splits antes de darla por buena", () => {
+    const app = fs.readFileSync(path.join(__dirname, "..", "docs", "app.js"), "utf8");
+    assert.match(app, /hayAlertaDilucion\(hallado\.r\) \? await descuentaSplits\(ticker, hallado\) : hallado\.r/);
+});
+
 test("app.js: la alerta de dilucion usa el rojo maximo y sin alerta el verde mas claro", () => {
     const app = fs.readFileSync(path.join(DOCS, "app.js"), "utf8");
     assert.ok(app.includes('"nok-" + NIVEL_MAXIMO + " dilucion-alerta"'));

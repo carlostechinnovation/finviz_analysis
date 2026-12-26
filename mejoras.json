@@ -1,6 +1,6 @@
 {
   "proyecto": "finviz_analysis",
-  "actualizado": "2026-12-23",
+  "actualizado": "2026-12-26",
   "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
   "leyenda": {
     "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
@@ -9,6 +9,47 @@
     "linea_base": "EE. UU.: ciclo semanal de unas 2.580 empresas del Russell 3000, unas 6 h (27-nov-2026: 2.565 con puntos, 5 h 54 min, 0 bloqueos); de 2 a 4 peticiones al proxy por empresa (ficha de Finviz y SEC EDGAR)."
   },
   "mejoras": [
+    {
+      "id": "FA-DILUCION-SPLITS",
+      "titulo": "Descontar los splits antes de dar por buena una alerta de dilución (EE. UU.)",
+      "tipo": "rigor",
+      "estado": "implementado pendiente de probar",
+      "fecha_estado": "2026-12-26",
+      "pendiente": [
+        "Ejecutar npm test y python -m pytest en el servidor.",
+        "Abrir la web con ?sin_cache&tickers=NFLX,NOW,TPL,MLI,SF,MNST y ver en el log qué alertas se descartan por split y cuáles siguen.",
+        "En el primer ciclo, las empresas corregidas suben 99 puntos de golpe: su diff y el Top 10 de esa semana no son una mejora real."
+      ],
+      "descripcion": "Petición de Carlos del 2026-12-26 tras el informe del ciclo del 25-dic-2026: 199 empresas llevaban el −99 y 13 de ellas tendrían 16 puntos o más sin él. Un 10-Q no reexpresa el mismo trimestre del año anterior, así que un split podía parecer una dilución. Si salta la alerta, se piden los splits a Yahoo y se ajusta cada cifra por los posteriores a la presentación de su informe.",
+      "fundamento": "Un split no cambia el valor ni la proporción de cada accionista (diseno_funcional §6.2). Es el ajuste que ya hacía el modo UE.",
+      "coste_implantacion": "Bajo: docs/logica.js, docs/app.js y tests.",
+      "impacto_estimado": {
+        "cobertura": "0 (corrige puntos de empresas que ya los tenían)",
+        "peticiones_proxy": "+1 por empresa con alerta (unas 200 por ciclo)",
+        "tiempo_calculo": "Despreciable",
+        "almacenamiento": "0"
+      }
+    },
+    {
+      "id": "FA-INFORME-ANTIGUAS",
+      "titulo": "Empresas sin dato en la última ejecución, ocultas de partida y en gris en el adjunto",
+      "tipo": "rigor",
+      "estado": "implementado pendiente de probar",
+      "fecha_estado": "2026-12-26",
+      "pendiente": [
+        "Ejecutar python -m pytest en el servidor.",
+        "git pull en el servidor y revisar la casilla y el recuento en el adjunto del siguiente ciclo (o con --solo-email --sin-email)."
+      ],
+      "descripcion": "Petición de Carlos del 2026-12-26 tras el informe del ciclo del 25-dic-2026: 17 empresas salían con un dato de semanas anteriores como si fuera actual, 4 de ellas como solventes, y el título (2548) no cuadraba con el detalle (2565).",
+      "fundamento": "Una nota antigua no dice si la empresa es solvente hoy (diseno_funcional §9.5).",
+      "coste_implantacion": "Bajo: modulos/informe y tests.",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "Despreciable",
+        "almacenamiento": "0"
+      }
+    },
     {
       "id": "FA-PROXY-PROPIO",
       "titulo": "Proxy propio (Cloudflare Worker gratuito) para las fichas de Finviz y SEC EDGAR, con r.jina.ai de respaldo y espera al azar entre peticiones",
