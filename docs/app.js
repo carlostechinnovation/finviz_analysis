@@ -838,6 +838,7 @@ const FUENTE_FINVIZ = {
     descargaFicha: descargaDatos,
     compruebaDilucion: compruebaDilucion,
     peticionesEstimadas: peticionesEstimadas,
+    esTrasMediaSesion: esTrasMediaSesion,
     reinicia: () => {}
 };
 
@@ -851,6 +852,7 @@ const FUENTE_YAHOO_UE = {
     descargaFicha: descargaFichaYahoo,
     compruebaDilucion: compruebaDilucionYahoo,
     peticionesEstimadas: peticionesEstimadasYahoo,
+    esTrasMediaSesion: () => false,   // cada bolsa europea tiene su calendario: sin cubrir
     reinicia: () => { memoYahoo = new Map(); }
 };
 
@@ -960,7 +962,7 @@ async function loadDescriptions() {
    ------------------------------------------------------------------------- */
 
 // Ultima comparacion lanzada ({ tickers, filtros, resultadosPorTicker,
-// descripciones }) y criterio de orden de columnas elegido con los botones.
+// descripciones, mediaSesion }) y criterio de orden de columnas elegido con los botones.
 // Se guardan para poder reordenar la tabla sin volver a descargar nada.
 let comparacionActual = null;
 let criterioOrden = ORDEN_ENTRADA;
@@ -1186,14 +1188,14 @@ function separaComparacion(comparacion) {
  * "Excluir sectores". En resultadosPorTicker[t], datos/dilucion/sector valen
  * undefined mientras estan pendientes y null si la descarga fallo. Las
  * empresas de los sectores excluidos no tienen columna.
- * @param {Object} comparacion { tickers, filtros, resultadosPorTicker, descripciones }.
+ * @param {Object} comparacion { tickers, filtros, resultadosPorTicker, descripciones, mediaSesion }.
  */
 function pintaMultiTicker(comparacion) {
     const tickers = comparacion.tickers;
     const visibles = separaComparacion(comparacion).visibles;
     const resultados = comparacion.resultadosPorTicker;
     const codigos = ordenaFiltros(comparacion.filtros);
-    const evaluaciones = evaluaTabla(visibles, codigos, resultados);
+    const evaluaciones = evaluaTabla(visibles, codigos, resultados, comparacion.mediaSesion);
     const puntos = calculaPuntosPorTicker(visibles, evaluaciones, resultados);
     const columnas = ordenaTickers(visibles, puntos, criterioOrden);
 
@@ -1442,6 +1444,11 @@ async function runComparison() {
         if (!entrada) return;
         anunciaComparacion(entrada.tickers, entrada.filtros);
 
+        // Se fija al empezar: no cambia aunque la pagina siga abierta en la sesion siguiente.
+        const mediaSesion = FUENTE.esTrasMediaSesion(Date.now());
+        if (mediaSesion) {
+            logMsg("Ultima sesion de Nueva York con cierre a las 13:00: Rel Volume no se mide y se da por cumplido.");
+        }
         const resultadosPorTicker = {};
         for (const t of entrada.tickers) {
             resultadosPorTicker[t] = { datos: undefined, dilucion: undefined, sector: undefined };
@@ -1450,7 +1457,8 @@ async function runComparison() {
             tickers: entrada.tickers,
             filtros: entrada.filtros,
             resultadosPorTicker: resultadosPorTicker,
-            descripciones: await loadDescriptions()
+            descripciones: await loadDescriptions(),
+            mediaSesion: mediaSesion
         };
         repinta();
 

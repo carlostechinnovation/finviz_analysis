@@ -929,15 +929,64 @@ function hayPatrimonioNegativo(datos, codigo, valor) {
     return valor < 0 || aNumero(buscaValor(datos, ETIQUETA_VALOR_CONTABLE)) < 0;
 }
 
+// La bolsa de Nueva York cierra a las 13:00 (media sesion) tres dias al anio: el
+// viernes tras Accion de Gracias, el 24 de diciembre y el 3 de julio (los dos
+// ultimos, solo de lunes a jueves: en viernes son el festivo trasladado o una
+// sesion normal). Con menos horas, el volumen baja en casi todas las empresas a
+// la vez y Rel Volume > 0.5 falla por el calendario, no por la empresa: el
+// 2026-12-25, 595 bajaron exactamente 0.25 puntos.
+const CODIGO_VOLUMEN_RELATIVO = "sh_relvol_o0.5";
+const TEXTO_MEDIA_SESION = "(media sesi\u00f3n: no se mide)";
+const ZONA_NYSE = "America/New_York";
+const APERTURA_NYSE_MIN = 9 * 60 + 30;   // 9:30, en minutos desde medianoche
+
+/**
+ * Indica si un dia es de media sesion en la bolsa de Nueva York.
+ * @param {Date} dia Dia de calendario, a medianoche UTC.
+ * @returns {boolean} true si ese dia cierra a las 13:00.
+ */
+function esMediaSesionNYSE(dia) {
+    const mes = dia.getUTCMonth() + 1, d = dia.getUTCDate(), semana = dia.getUTCDay();
+    if (mes === 11) return semana === 5 && d >= 23 && d <= 29;
+    const lunesAJueves = semana >= 1 && semana <= 4;
+    return lunesAJueves && ((mes === 12 && d === 24) || (mes === 7 && d === 3));
+}
+
+/**
+ * Indica si la ultima sesion abierta de Nueva York fue (o esta siendo) media
+ * sesion. Solo se saltan fines de semana, Navidad y el 4 de julio: son los
+ * unicos dias sin bolsa que siguen a una media sesion.
+ * @param {number} ahoraMs Instante en ms.
+ * @returns {boolean} true si el volumen del dia es de media sesion.
+ */
+function esTrasMediaSesion(ahoraMs) {
+    const partes = {};
+    const formato = new Intl.DateTimeFormat("en-US", { timeZone: ZONA_NYSE, hourCycle: "h23", year: "numeric",
+        month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+    for (const p of formato.formatToParts(new Date(ahoraMs))) partes[p.type] = Number(p.value);
+    const dia = new Date(Date.UTC(partes.year, partes.month - 1, partes.day));
+    const retrocede = () => dia.setUTCDate(dia.getUTCDate() - 1);
+    if (partes.hour * 60 + partes.minute < APERTURA_NYSE_MIN) retrocede();
+    const sinBolsa = () => {
+        const mes = dia.getUTCMonth() + 1, d = dia.getUTCDate(), semana = dia.getUTCDay();
+        return semana === 0 || semana === 6 || (mes === 12 && d === 25) || (mes === 7 && d === 4);
+    };
+    while (sinBolsa()) retrocede();
+    return esMediaSesionNYSE(dia);
+}
+
 /**
  * Evalua una casilla: un filtro del screener para una empresa.
  * @param {Object|null|undefined} datos Ficha de la empresa (undefined =
  *     descarga pendiente, null = descarga fallida).
  * @param {string} codigo Codigo del filtro.
+ * @param {boolean} [mediaSesion] El volumen es de media sesion: Rel Volume no
+ *     se mide y se da por cumplido, que es lo habitual en una sesion normal
+ *     (dejarlo en 0 puntos bajaria la nota de casi todas).
  * @returns {{texto:string, estado:string, valor?:number, sinFicha?:boolean,
  *     patrimonioNegativo?:boolean}} Texto a mostrar, estado y datos para puntuar.
  */
-function evaluaFiltro(datos, codigo) {
+function evaluaFiltro(datos, codigo, mediaSesion) {
     if (datos === undefined) return { texto: "(descargando)", estado: "na", sinFicha: true };
     if (!datos) return { texto: "(sin datos)", estado: "na", sinFicha: true };
     const def = FILTROS[codigo];
@@ -948,7 +997,11 @@ function evaluaFiltro(datos, codigo) {
     if (hayPatrimonioNegativo(datos, codigo, valor)) {
         return { texto: texto + " (patrimonio negativo)", estado: "nok", patrimonioNegativo: true };
     }
-    return { texto: texto, estado: estadoDeValor(bruto, def), valor: valor };
+    const estado = estadoDeValor(bruto, def);
+    if (mediaSesion && codigo === CODIGO_VOLUMEN_RELATIVO && estado === "nok") {
+        return { texto: texto + " " + TEXTO_MEDIA_SESION, estado: "ok", valor: valor };
+    }
+    return { texto: texto, estado: estado, valor: valor };
 }
 
 /**
@@ -996,14 +1049,15 @@ function claseCasilla(codigo, evaluacion) {
  * @param {string[]} tickers Empresas.
  * @param {string[]} codigos Filtros del screener.
  * @param {Object} resultadosPorTicker ticker -> { datos, dilucion }.
+ * @param {boolean} [mediaSesion] Ver evaluaFiltro.
  * @returns {Object} evaluaciones[codigo][ticker] = salida de evaluaFiltro.
  */
-function evaluaTabla(tickers, codigos, resultadosPorTicker) {
+function evaluaTabla(tickers, codigos, resultadosPorTicker, mediaSesion) {
     const evaluaciones = {};
     for (const codigo of codigos) {
         evaluaciones[codigo] = {};
         for (const t of tickers) {
-            evaluaciones[codigo][t] = evaluaFiltro(resultadosPorTicker[t].datos, codigo);
+            evaluaciones[codigo][t] = evaluaFiltro(resultadosPorTicker[t].datos, codigo, mediaSesion);
         }
     }
     return evaluaciones;
@@ -1435,6 +1489,7 @@ if (typeof module !== "undefined" && module.exports) {
         ETIQUETA_PRECIO, textoPrecio,
         ORDEN_ENTRADA, ORDEN_PUNTOS, MIN_TICKERS_PARA_ORDENAR,
         ordenaFiltros, estadoDeValor, hayPatrimonioNegativo, evaluaFiltro, evaluaTabla,
+        CODIGO_VOLUMEN_RELATIVO, TEXTO_MEDIA_SESION, esMediaSesionNYSE, esTrasMediaSesion,
         hayAlertaDilucion, estadoDilucion, puntosTramo, puntosCasilla, puntosEmpresa, calculaPuntosPorTicker,
         ordenaTickers, hayVariasEmpresas,
         SECTORES_FINVIZ, nombreSector, extraeSector, parseaSectoresExcluidos, separaPorSector,

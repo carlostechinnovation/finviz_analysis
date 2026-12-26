@@ -10,6 +10,27 @@
   },
   "mejoras": [
     {
+      "id": "FA-MEDIA-SESION",
+      "titulo": "Rel Volume no se mide tras una media sesión de la bolsa de Nueva York",
+      "tipo": "rigor",
+      "estado": "implementado pendiente de probar",
+      "fecha_estado": "2026-12-26",
+      "pendiente": [
+        "Ejecutar npm test en el servidor.",
+        "Hasta el lunes 28-dic-2026 a las 15:30 (hora de Madrid), abrir la web con ?sin_cache&tickers=ESE,WTM,LCII,MMS: el log avisa de la media sesión y las casillas de Rel Volume de 0,5 o menos dicen «(media sesión: no se mide)». Después, la siguiente ocasión es el 26-nov-2027.",
+        "En el ciclo del 1-ene-2027, muchas empresas subirán 0,25 frente al 25-dic: es la recuperación del sesgo, no una mejora."
+      ],
+      "descripcion": "Petición de Carlos del 2026-12-26 tras el informe del ciclo del 25-dic-2026: 595 empresas bajaron exactamente 0,25 puntos porque la última sesión fue la del 24-dic, con cierre a las 13:00. Tras una media sesión, un Rel Volume de 0,5 o menos se da por cumplido. No cubre el modo UE.",
+      "fundamento": "El criterio mira si se negocia con actividad normal; con media jornada, un volumen bajo es del calendario y no de la empresa (diseno_funcional §7.6, referencia [41]).",
+      "coste_implantacion": "Bajo: docs/logica.js, docs/app.js y tests.",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "0",
+        "almacenamiento": "0"
+      }
+    },
+    {
       "id": "FA-DILUCION-SPLITS",
       "titulo": "Descontar los splits antes de dar por buena una alerta de dilución (EE. UU.)",
       "tipo": "rigor",

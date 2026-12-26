@@ -13,6 +13,7 @@ const path = require("node:path");
 
 const {
     ordenaFiltros, estadoDeValor, hayPatrimonioNegativo, evaluaFiltro, evaluaTabla,
+    CODIGO_VOLUMEN_RELATIVO, TEXTO_MEDIA_SESION, esMediaSesionNYSE, esTrasMediaSesion,
     hayAlertaDilucion, estadoDilucion, puntosTramo, puntosCasilla, puntosEmpresa, calculaPuntosPorTicker,
     ordenaTickers, hayVariasEmpresas, extraeDatosMarkdown, compara,
     FILTROS, ORDEN, UMBRAL_DILUCION_PCT,
@@ -68,6 +69,48 @@ test("evaluaFiltro: el texto es el valor de la ficha, el estado su cumplimiento 
     assert.equal(vacio.texto, "N/A");
     assert.equal(vacio.estado, "na");
     assert.equal(evaluaFiltro({}, "fa_pe_u30").estado, "na");
+});
+
+test("esMediaSesionNYSE: calendario de 2025 a 2027", () => {
+    const media = f => esMediaSesionNYSE(new Date(f + "T00:00:00Z"));
+    for (const f of ["2025-07-03", "2025-11-28", "2025-12-24", "2026-11-27", "2026-12-24", "2027-11-26"]) {
+        assert.equal(media(f), true, f);
+    }
+    // 3-jul-2026 y 24-dic-2027 son viernes: festivo trasladado, no media sesion
+    for (const f of ["2026-07-03", "2027-12-24", "2026-11-20", "2026-12-23", "2026-12-31"]) {
+        assert.equal(media(f), false, f);
+    }
+});
+
+test("esTrasMediaSesion: mira la ultima sesion abierta en hora de Nueva York", () => {
+    const tras = f => esTrasMediaSesion(Date.parse(f));
+    assert.equal(tras("2026-12-25T23:00:00+01:00"), true, "el ciclo del 25-dic-2026: Navidad, ultima sesion el 24");
+    assert.equal(tras("2026-11-28T04:00:00+01:00"), true, "madrugada del sabado tras Accion de Gracias");
+    assert.equal(tras("2026-12-28T09:29:00-05:00"), true, "lunes, antes de abrir");
+    assert.equal(tras("2026-12-28T09:30:00-05:00"), false, "lunes, ya abierta");
+    assert.equal(tras("2026-12-24T09:00:00-05:00"), false, "el 24 antes de abrir: la ultima es la del 23");
+    assert.equal(tras("2027-01-01T23:00:00+01:00"), false);
+    assert.equal(tras("2025-07-04T23:00:00+02:00"), true, "4 de julio, ultima sesion el 3");
+});
+
+test("evaluaFiltro: tras media sesion, Rel Volume bajo se da por cumplido y los demas filtros no cambian", () => {
+    const c = CODIGO_VOLUMEN_RELATIVO;
+    const ev = evaluaFiltro({ "Rel Volume": "0.38" }, c, true);
+    assert.deepEqual(ev, { texto: "0.38 " + TEXTO_MEDIA_SESION, estado: "ok", valor: 0.38 });
+    assert.equal(puntosCasilla(c, ev), 0.25);
+    assert.equal(claseCasilla(c, ev), "ok-1");
+    assert.equal(evaluaFiltro({ "Rel Volume": "1.2" }, c, true).texto, "1.2");
+    assert.equal(evaluaFiltro({}, c, true).estado, "na", "sin dato sigue siendo N/A");
+    assert.equal(evaluaFiltro({ "Rel Volume": "0.38" }, c, false).estado, "nok");
+    assert.equal(evaluaFiltro({ "P/E": "31" }, "fa_pe_u30", true).estado, "nok");
+    const tabla = evaluaTabla(["AAA"], [c], { AAA: { datos: { "Rel Volume": "0.38" } } }, true);
+    assert.equal(tabla[c].AAA.estado, "ok");
+});
+
+test("app.js: la media sesion se fija al empezar la comparacion y llega a evaluaTabla", () => {
+    const app = fs.readFileSync(path.join(DOCS, "app.js"), "utf8");
+    assert.match(app, /const mediaSesion = FUENTE\.esTrasMediaSesion\(Date\.now\(\)\);/);
+    assert.match(app, /evaluaTabla\(visibles, codigos, resultados, comparacion\.mediaSesion\)/);
 });
 
 test("evaluaTabla: una evaluacion por filtro y ticker", () => {

@@ -170,6 +170,8 @@ La web no usa `modulos/`, `sql/` ni `permanentes/`: son del proceso semanal. Ver
    1. `ordenaFiltros` (orden económico de `ORDEN`) y `evaluaTabla` → `evaluaFiltro`, que da el texto, el estado `ok`/`nok`/`na`, el valor numérico de cada casilla y dos marcas:
       - `sinFicha`: descarga pendiente o fallida.
       - `patrimonioNegativo`: `hayPatrimonioNegativo`, es decir, `Book/sh` < 0 o ratio negativo en Debt/Eq o LT Debt/Eq. En ese caso la casilla pasa a `nok` con el texto `(patrimonio negativo)`.
+
+      Si la última sesión de Nueva York fue media sesión (`esTrasMediaSesion`, calculada una vez al empezar y guardada en `comparacionActual.mediaSesion`), un `sh_relvol_o0.5` que incumple pasa a `ok` (diseno_funcional §7.6).
    2. `calculaPuntosPorTicker` → `puntosEmpresa` → `puntosCasilla` aplica `PESOS_FILTROS`, la matriz de pesos que prima la solvencia (diseno_funcional.md §7), en este orden:
       - `sinFicha` → 0;
       - patrimonio negativo → `incumple` (peor tramo);
@@ -533,6 +535,7 @@ La misma web y el mismo proceso semanal para las empresas de BOLSA UE (DAX, CAC 
   | `urlCabecera(ticker)` | ficha semanal de Finviz | `urlFichaYahoo` (`finance.yahoo.com/quote/<T>/`) |
   | `prefijoCache` | vacío | `ue\|`: la caché de §1 no mezcla mercados |
   | `nombres`, `etiquetaDilucion`, `descripcionSector` | textos de Finviz y SEC EDGAR | textos de Yahoo |
+  | `esTrasMediaSesion(ms)` | `logica.js:esTrasMediaSesion` (calendario de la NYSE) | siempre `false` |
   | `reinicia()` | nada | vacía la memoria de peticiones compartidas (`memoYahoo`) |
 
   El resto de `app.js` (cola, caché, reintentos, pintado, orden, marcas `data-*`) solo llama a `FUENTE`, así que no distingue mercados. Las dos fuentes devuelven la ficha con las etiquetas de Finviz, y `evaluaFiltro` y `puntosEmpresa` no cambian.
