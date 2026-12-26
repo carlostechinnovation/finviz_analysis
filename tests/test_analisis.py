@@ -75,10 +75,9 @@ def test_estadisticas_y_movimientos():
     assert (e["n"], e["n_umbral"], e["n_total"], e["min"], e["max"]) == (7, 7, 8, 16, 30)
     assert e["media"] == pytest.approx(142 / 7)
     m = movimientos(df, 10, 16)
-    # A sube +5 pero se queda en 15: fuera. Las que suben, por Dif. % descendente
-    assert list(m["suben"]["ticker"]) == ["F", "G"]
-    assert m["suben"]["dif_pct"][0] == pytest.approx(3300.0)
-    # las 10 se eligen por la diferencia en puntos: con n=1 sale G (+18), no F (+16,5 pero +3.300 %)
+    # A sube +5 pero se queda en 15: fuera. Las que suben, por puntos: G (+18) antes que F (+16,5 pero +3.300 %)
+    assert list(m["suben"]["ticker"]) == ["G", "F"]
+    assert m["suben"]["dif_pct"][1] == pytest.approx(3300.0)
     assert list(movimientos(df, 1, 16)["suben"]["ticker"]) == ["G"]
     # las que bajan y siguen con >= 16, de la que mas baja en puntos a la que menos
     assert list(m["bajan"]["ticker"]) == ["H", "B", "I"]

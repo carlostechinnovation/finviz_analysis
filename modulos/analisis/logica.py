@@ -120,8 +120,8 @@ def movimientos(df: pd.DataFrame, n: int, umbral: float, salto: float = math.inf
     """
     Entre la ultima y la penultima ejecucion (fechas de la tabla), solo tickers
     con dato en las dos. De los que tienen puntos >= umbral en la ultima:
-      - suben: los n con mayor diferencia en puntos (> 0), mostrados por la
-        variacion en % descendente (sin dato de % al final);
+      - suben: los n con mayor diferencia en puntos (> 0), de la que mas
+        sube a la que menos;
       - bajan: los n con mayor caida en puntos (< 0), de la que mas baja a la
         que menos.
     De todos, sin recortar a n:
@@ -146,8 +146,7 @@ def movimientos(df: pd.DataFrame, n: int, umbral: float, salto: float = math.inf
     saltos = (saltos.assign(tamano=saltos["dif_puntos"].abs()).sort_values(["tamano", "ticker"], ascending=[False, True])
               .drop(columns="tamano"))
     m = m[llega]
-    suben = (m[m["dif_puntos"] > 0].sort_values(["dif_puntos", "ticker"], ascending=[False, True]).head(n)
-             .sort_values(["dif_pct", "ticker"], ascending=[False, True], na_position="last"))
+    suben = m[m["dif_puntos"] > 0].sort_values(["dif_puntos", "ticker"], ascending=[False, True]).head(n)
     bajan = m[m["dif_puntos"] < 0].sort_values(["dif_puntos", "ticker"], ascending=[True, True]).head(n)
     return {"suben": suben.reset_index(drop=True), "bajan": bajan.reset_index(drop=True),
             "entran": entran.reset_index(drop=True), "salen": salen.reset_index(drop=True),
