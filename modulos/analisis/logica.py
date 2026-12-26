@@ -4,10 +4,12 @@ Analisis del historico de puntos de solvencia (diseno_funcional.md 9.4-9.7).
 Todo trabaja sobre un DataFrame con columnas fecha, ticker, puntos_solvencia
 y precio (modulos/bd/logica.py), sin tocar la base de datos.
 
-  - detalle(): una fila por ticker con su ultimo dato y los diff_* en %.
+  - detalle(): una fila por ticker con su ultimo dato, la diferencia semanal
+    en puntos y los diff_* en %.
   - estadisticas_puntos(), movimientos(): puntuaciones de la ultima ejecucion
     (solo las empresas que llegan al umbral) y los que mas suben y bajan entre
-    las dos ultimas ejecuciones entre las que llegan al umbral en la ultima.
+    las dos ultimas ejecuciones entre las que llegan al umbral en la ultima;
+    tambien las que cruzan el umbral y los saltos grandes de cualquier empresa.
   - correlaciones(): Spearman por empresa entre la variacion semanal de los
     puntos y la del precio (predictiva: semana siguiente; y simultanea), con
     correccion de Benjamini-Hochberg, mas la correlacion conjunta.
@@ -28,6 +30,9 @@ HORIZONTES = {
     "diff_last_9_months": pd.DateOffset(months=9),
     "diff_last_12_months": pd.DateOffset(months=12),
 }
+HORIZONTE_SEMANAL = "diff_last_week"
+# Lo mismo que diff_last_week, pero en puntos: el % se dispara con notas cercanas a 0
+COLUMNA_DIF_PUNTOS = "diff_last_week_puntos"
 COLUMNA_CORRELACION = "corr_puntos_precio"
 # Con ella, en el detalle del informe: pares de semanas con dato y si es significativa tras BH
 COLUMNA_CORRELACION_N, COLUMNA_CORRELACION_SIGNIFICATIVA = "corr_n", "corr_significativa"
@@ -53,10 +58,11 @@ def detalle(df: pd.DataFrame, tolerancia_dias: int) -> pd.DataFrame:
     """
     Una fila por ticker: ticker, puntos_solvencia y fecha de su ultimo dato y
     los diff_* respecto al dato mas reciente con fecha <= ultima - horizonte
-    (y no mas de tolerancia_dias anterior a esa fecha objetivo). Ordenado por
-    diff_last_week descendente, sin dato al final.
+    (y no mas de tolerancia_dias anterior a esa fecha objetivo): el semanal,
+    en puntos y en %, y los demas en %. Ordenado por la diferencia semanal en
+    puntos descendente, sin dato al final.
     """
-    columnas = ["ticker", "puntos_solvencia", "fecha", *HORIZONTES]
+    columnas = ["ticker", "puntos_solvencia", "fecha", COLUMNA_DIF_PUNTOS, *HORIZONTES]
     if df.empty:
         return pd.DataFrame(columns=columnas)
     ult = ultimos(df)[["ticker", "fecha", "puntos_solvencia"]]
@@ -68,8 +74,12 @@ def detalle(df: pd.DataFrame, tolerancia_dias: int) -> pd.DataFrame:
         cruce = pd.merge_asof(izq, derecha, left_on="objetivo", right_on="fecha_ref", by="ticker",
                               direction="backward", tolerance=pd.Timedelta(days=tolerancia_dias))
         cruce[nombre] = variacion_pct(cruce["puntos_solvencia"], cruce["puntos_ref"]).values
-        salida = salida.merge(cruce[["ticker", nombre]], on="ticker", how="left")
-    salida = salida.sort_values(["diff_last_week", "ticker"], ascending=[False, True], na_position="last")
+        nuevas = ["ticker", nombre]
+        if nombre == HORIZONTE_SEMANAL:   # redondeada: sin el, 16,25 - 16,00 y 17,10 - 16,85 no empatan al ordenar
+            cruce[COLUMNA_DIF_PUNTOS] = (cruce["puntos_solvencia"] - cruce["puntos_ref"]).round(2)
+            nuevas.append(COLUMNA_DIF_PUNTOS)
+        salida = salida.merge(cruce[nuevas], on="ticker", how="left")
+    salida = salida.sort_values([COLUMNA_DIF_PUNTOS, "ticker"], ascending=[False, True], na_position="last")
     return salida[columnas].reset_index(drop=True)
 
 
@@ -106,29 +116,42 @@ def estadisticas_puntos(df: pd.DataFrame, umbral: float) -> dict:
             "fecha": pd.Timestamp(fechas[-1])}
 
 
-def movimientos(df: pd.DataFrame, n: int, umbral: float) -> dict:
+def movimientos(df: pd.DataFrame, n: int, umbral: float, salto: float = math.inf) -> dict:
     """
     Entre la ultima y la penultima ejecucion (fechas de la tabla), solo tickers
-    con dato en las dos y con puntos >= umbral en la ultima:
+    con dato en las dos. De los que tienen puntos >= umbral en la ultima:
       - suben: los n con mayor diferencia en puntos (> 0), mostrados por la
         variacion en % descendente (sin dato de % al final);
       - bajan: los n con mayor caida en puntos (< 0), de la que mas baja a la
         que menos.
+    De todos, sin recortar a n:
+      - entran: los que llegan al umbral en la ultima y no en la penultima;
+      - salen: los que llegaban en la penultima y ya no;
+      - saltos: los que varian salto puntos o mas, hacia arriba o hacia abajo,
+        de mayor a menor variacion.
     """
     fechas = fechas_ejecucion(df)
     vacio = pd.DataFrame(columns=["ticker", "puntos_antes", "puntos_ahora", "dif_puntos", "dif_pct"])
     if len(fechas) < 2:
-        return {"suben": vacio, "bajan": vacio, "fechas": tuple(pd.Timestamp(f) for f in fechas)}
+        return {"suben": vacio, "bajan": vacio, "entran": vacio, "salen": vacio, "saltos": vacio, "fechas": tuple(pd.Timestamp(f) for f in fechas)}
     antes = df[df["fecha"] == fechas[-2]][["ticker", "puntos_solvencia"]].rename(columns={"puntos_solvencia": "puntos_antes"})
     ahora = df[df["fecha"] == fechas[-1]][["ticker", "puntos_solvencia"]].rename(columns={"puntos_solvencia": "puntos_ahora"})
     m = antes.merge(ahora, on="ticker")
-    m = m[m["puntos_ahora"] >= umbral].copy()
-    m["dif_puntos"] = m["puntos_ahora"] - m["puntos_antes"]
+    m["dif_puntos"] = (m["puntos_ahora"] - m["puntos_antes"]).round(2)
     m["dif_pct"] = variacion_pct(m["puntos_ahora"], m["puntos_antes"]).values
+    llegaba, llega = m["puntos_antes"] >= umbral, m["puntos_ahora"] >= umbral
+    entran = m[llega & ~llegaba].sort_values(["dif_puntos", "ticker"], ascending=[False, True])
+    salen = m[llegaba & ~llega].sort_values(["dif_puntos", "ticker"], ascending=[True, True])
+    saltos = m[m["dif_puntos"].abs() >= salto]
+    saltos = (saltos.assign(tamano=saltos["dif_puntos"].abs()).sort_values(["tamano", "ticker"], ascending=[False, True])
+              .drop(columns="tamano"))
+    m = m[llega]
     suben = (m[m["dif_puntos"] > 0].sort_values(["dif_puntos", "ticker"], ascending=[False, True]).head(n)
              .sort_values(["dif_pct", "ticker"], ascending=[False, True], na_position="last"))
     bajan = m[m["dif_puntos"] < 0].sort_values(["dif_puntos", "ticker"], ascending=[True, True]).head(n)
     return {"suben": suben.reset_index(drop=True), "bajan": bajan.reset_index(drop=True),
+            "entran": entran.reset_index(drop=True), "salen": salen.reset_index(drop=True),
+            "saltos": saltos.reset_index(drop=True),
             "fechas": (pd.Timestamp(fechas[-2]), pd.Timestamp(fechas[-1]))}
 
 

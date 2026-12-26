@@ -462,11 +462,16 @@ Debajo van la leyenda, los filtros y la tabla de detalle, con una fila por empre
 - `ticker`, con un enlace a la web con esa empresa;
 - `Sector`, uno de los 11 de Finviz, o `(desconocido)`;
 - `Nombre`, el de la empresa en el universo, tal cual. En EE. UU. viene en mayúsculas y abreviado por iShares (`APPLE INC`; como mucho unos 34 caracteres). Los nombres muy largos se cortan con `…` para no ensanchar la tabla, y el completo se ve al pasar el ratón;
-- `puntos_solvencia` y `fecha` de su último dato;
-- los seis `diff_*`;
+- `puntos_solvencia`, de su último dato;
+- `Dilución`, el resultado de la comprobación de §6 en esta ejecución: `ok`, `alerta` (lleva el −99, en rojo claro) o `sin datos` (no se pudo comprobar, que no es lo mismo que `ok`). Vacío si el dato es de una ejecución anterior;
+- `fecha` de su último dato;
+- `diff_last_week_puntos`, la variación semanal en puntos, con la misma referencia que `diff_last_week`;
+- los seis `diff_*`, en %;
 - `Correlación Δpuntos semana VS incremento_precio semana siguiente`, la correlación predictiva de §9.7. Su cabecera se parte en dos líneas para no ensanchar la columna.
 
-Al abrirlo, se ordena por `diff_last_week` de mayor a menor, con las celdas vacías al final.
+Las columnas `Dilución`, `diff_*` y la de correlación solo salen si alguna empresa tiene dato; la leyenda dice cuáles faltan. Con pocas ejecuciones, casi todas estarían vacías.
+
+Al abrirlo, se ordena por `diff_last_week_puntos` de mayor a menor, con las celdas vacías al final. No por `diff_last_week`, porque el % se dispara con notas cercanas a 0 (§9.4): el 25-dic-2026 los extremos eran +2.500 % y −2.500 %, y no eran grandes cambios.
 
 **Cambiar el orden.** Al pinchar en un campo de la cabecera, la tabla se ordena por él; al pinchar otra vez, se invierte. La primera vez, los números y la fecha van de mayor a menor, y `ticker`, `Sector` y `Nombre`, de la A a la Z y sin distinguir mayúsculas (en la UE hay nombres como `adidas AG`). Una flecha en la cabecera indica la columna y el sentido. Las celdas sin dato (y el sector `(desconocido)`) van al final en los dos sentidos, y los empates se ordenan por ticker. Se compara el valor sin redondear, no el que se muestra. Los filtros se mantienen al ordenar.
 
@@ -474,14 +479,16 @@ Colores, con escalas secuenciales y divergentes de un solo tono según ColorBrew
 
 - **Puntos de 16 o más:** escala de verdes, más intensa cuantos más puntos, del umbral al máximo teórico de 26,31 (§7.1; 25,01 en el modo UE, §10.5). La escala es fija para que un color signifique lo mismo todas las semanas.
 - **Puntos por debajo de 16:** fondo gris claro, sin el sufijo `(poco)` de la web (§7.6). El umbral es el mismo: 16 exacto ya va en verde. El sufijo sobra en la tabla: el propio número dice si está por debajo de 16, así que el color no es la única forma de leer el dato [27], y sin él la columna es más estrecha.
-- **`diff_*`:** rojos si son negativos y verdes si son positivos, más intensos cuanto mayor es |diff|, con saturación en ±100 %. El texto pasa a blanco sobre los fondos oscuros para mantener el contraste [27].
+- **`diff_*`:** rojos si son negativos y verdes si son positivos, más intensos cuanto mayor es |diff|, con saturación en ±100 % (±5 puntos en `diff_last_week_puntos`, el mismo valor que avisa de un salto, §9.6). El texto pasa a blanco sobre los fondos oscuros para mantener el contraste [27].
 - **Correlación:** la misma escala divergente, con blanco en 0, rojo si es negativa y verde si es positiva, saturada en ±1, el máximo de ρ. Lleva un `*` si es significativa tras Benjamini-Hochberg (§9.7). Así el color no es la única forma de leerla [27], y se separa lo que puede ser azar de lo que no: con 8 pares, |ρ| < 0,74 no es significativa al 5 % ni siquiera antes de corregir [35], por intenso que sea el color. Al pasar el ratón, la celda dice cuántos pares tiene la empresa y si es significativa, o cuántos le faltan.
 
 La leyenda, encima de la tabla, dice:
 
 - "Puntos: gris si < 16; escala de verdes >= 16. Máximo teórico: 26,31" (25,01 en el modo UE).
-- "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, 1, 3, 6, 9 y 12 meses. Colores rojo a verde."
+- "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, 1, 3, 6, 9 y 12 meses. El semanal va también en puntos (diff_last_week_puntos), porque el % se dispara con notas cercanas a 0. Colores rojo a verde."
 - "En gris y cursiva: empresas sin dato en esta ejecución. Se muestra el último conocido, con su fecha, y sus diferenciales son los de entonces."
+- Si sale la columna: "Dilución: "alerta" = las acciones en circulación crecen un 20 % o más en un año (−99 puntos); "sin datos" = no se pudo comprobar."
+- Si falta alguna: "Columnas que aún no salen, por no tener ningún dato: …"
 - "Correlación Δpuntos semana VS incremento_precio semana siguiente: rho de Spearman, con todo el histórico de cada empresa, entre la variación SEMANAL de los puntos y la del precio la SEMANA SIGUIENTE. Colores rojo (negativa), blanco (0) y verde (positiva); * = significativa tras Benjamini-Hochberg. Requiere al menos 8 pares de semanas consecutivas (10 ejecuciones seguidas); al pasar el ratón se ve cuántos tiene."
 
 **Filtros.** Hay cuatro, encima de la tabla, y se suman: una empresa se ve solo si pasa los cuatro.
@@ -524,7 +531,9 @@ Después va en secciones `TÍTULO: texto`, cada una con sus viñetas, y en este 
   - remite al HTML adjunto para el detalle;
   - mínimo, media, máximo y desviación típica (muestral) de la última ejecución, **solo de las empresas con 16 puntos o más** (las solventes, §7.6), con cuántas son y de cuántas con puntos: `En la última ejecución (sólo empresas >= 16 puntos): Mínimo …, media …, máximo …, desviación típica … (439 empresas tienen >=16 puntos, de 2558 empresas disponibles).`;
   - cuántas empresas tienen 16 puntos o más, con la nota `--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya.`: por debajo del umbral la empresa no es candidata y su evolución no se sigue en el resumen (sí en el adjunto);
-  - **Top 10 que más suben y que ahora tienen >=16 puntos** y **Bottom 10 que más bajan y que continúan con >=16 puntos**, entre la última y la penúltima ejecución, cada uno con su tabla debajo (`Ticker`, `Sector` y `Nombre` (los de §9.5), `Puntos antes`, `Puntos ahora`, `Dif. puntos` y `Dif.% última semana`). Esta última es el `diff_last_week` del adjunto mientras los ciclos sean semanales. Si entre las dos últimas ejecuciones pasaran más de 13 días, el resumen seguiría comparándolas (las fechas van en el título de la tabla) y `diff_last_week` quedaría vacío (§9.4). Solo entran las empresas con dato en las dos y con 16 puntos o más en la última: el top recoge las que siguen siendo solventes o lo acaban de ser, y el bottom las solventes que se debilitan sin haber caído todavía del umbral. Las 10 filas se eligen por la diferencia en puntos (§9.4); el top se muestra por la variación en % descendente y el bottom de la que más baja en puntos a la que menos. El ticker enlaza a la ficha de la empresa en Finviz (`https://finviz.com/stock?t=<ticker>&p=w`), o en Yahoo en el modo UE (§10.6). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar".
+  - **Top 10 que más suben y que ahora tienen >=16 puntos** y **Bottom 10 que más bajan y que continúan con >=16 puntos**, entre la última y la penúltima ejecución, cada uno con su tabla debajo (`Ticker`, `Sector` y `Nombre` (los de §9.5), `Puntos antes`, `Puntos ahora`, `Dif. puntos` y `Dif.% última semana`). Esta última es el `diff_last_week` del adjunto mientras los ciclos sean semanales. Si entre las dos últimas ejecuciones pasaran más de 13 días, el resumen seguiría comparándolas (las fechas van en el título de la tabla) y `diff_last_week` quedaría vacío (§9.4). Solo entran las empresas con dato en las dos y con 16 puntos o más en la última: el top recoge las que siguen siendo solventes o lo acaban de ser, y el bottom las solventes que se debilitan sin haber caído todavía del umbral. Las 10 filas se eligen por la diferencia en puntos (§9.4); el top se muestra por la variación en % descendente y el bottom de la que más baja en puntos a la que menos. El ticker enlaza a la ficha de la empresa en Finviz (`https://finviz.com/stock?t=<ticker>&p=w`), o en Yahoo en el modo UE (§10.6). Con una sola ejecución, las dos viñetas dicen "Hace falta una segunda ejecución para comparar";
+  - **Entran en >=16 puntos** y **Salen de >=16 puntos**: todas las empresas con dato en las dos últimas ejecuciones que cruzan el umbral de compra, con la misma tabla. Es el cambio que más importa para decidir, y el top y el bottom no lo recogen: una empresa puede cruzarlo por 0,25 puntos, y las que salen no están en el bottom;
+  - **Saltos de 5 puntos o más, conviene revisarlos**: empresas de cualquier puntuación que cambian mucho en una semana, con el estado de la dilución. Los datos contables cambian poco de una semana a otra, así que un salto suele ser un informe nuevo, una alerta de dilución que aparece o desaparece, o un dato erróneo de la fuente. El umbral (`analisis.aviso_salto_puntos`) se fijó con el ciclo del 25-dic-2026: solo 2 empresas de 2.548 llegaban a 5 puntos (HY, −16,64, y PRM, −5,25). Si hay más de 10, salen las 10 mayores y cuántas son en total. Con una sola ejecución no salen ni los cruces ni los saltos.
 - **`CORRELACIÓN "PUNTUACIÓN VS PRECIO":`** el estudio de §9.7.
 - **`ESPACIO EN DISCO:`**
   - la carpeta de datos del proceso (estados, informes y logs);

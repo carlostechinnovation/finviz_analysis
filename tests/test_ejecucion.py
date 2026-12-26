@@ -73,7 +73,16 @@ def test_ejecucion_completa_con_repesca_y_alias(tmp_path):
     assert [l.ronda for l in estado.lotes] == [0, 0, 0, 1, 1, 2]
     rc = recuento(estado, universo, alias, repo.tickers_con_dato(FECHA))
     assert rc == {"n_universo": 5, "n_con_puntos": 4, "n_sin_ficha": 1, "n_no_procesados": 0}
-    assert leer_estado(config.ruta("dir_ejecuciones"), "2026-11-28").terminada
+    leido = leer_estado(config.ruta("dir_ejecuciones"), "2026-11-28")
+    assert leido.terminada
+    assert leido.dilucion == {"A": "ok", "B": "ok", "C": "ok", "BF-B": "ok"}   # solo las guardadas en la tabla
+
+
+def test_estado_anterior_sin_dilucion_se_lee():
+    """Los JSON de antes del 2026-12-26 no traen la clave."""
+    d = Estado("2026-11-28", "2026-11-28T23:00:00", "2026-11-29T21:00:00").a_dict()
+    del d["dilucion"]
+    assert Estado.de_dict(d).dilucion == {}
 
 
 def test_una_linea_de_log_por_ticker(tmp_path, caplog):

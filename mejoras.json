@@ -10,6 +10,28 @@
   },
   "mejoras": [
     {
+      "id": "FA-INFORME-CAMBIOS",
+      "titulo": "Informe: diferencia en puntos, dilución, cruces del umbral, saltos grandes y sin columnas vacías",
+      "tipo": "diagnóstico",
+      "estado": "implementado pendiente de probar",
+      "fecha_estado": "2026-12-26",
+      "pendiente": [
+        "Ejecutar python -m pytest en el servidor.",
+        "Rehacer el informe del 25-dic con --solo-email --sin-email: el resumen debe dar 13 entradas y 24 salidas del umbral, y los saltos de HY y PRM.",
+        "La columna Dilución sale desde el primer ciclo leído con este código (1-ene-2027): los estados anteriores no la guardaron.",
+        "Revisar aviso_salto_puntos en la UE: el 5 está calibrado con un solo ciclo de EE. UU."
+      ],
+      "descripcion": "Petición de Carlos del 2026-12-26 tras el informe del ciclo del 25-dic-2026. Adjunto: columna diff_last_week_puntos (y orden inicial por ella), columna Dilución, sin las columnas que no tienen ningún dato y sin atributos vacíos. Email: empresas que entran y salen de los 16 puntos y saltos de 5 puntos o más.",
+      "fundamento": "El % se dispara con notas cercanas a 0 (diseno_funcional §9.4) y el top y el bottom no recogen las empresas que cruzan el umbral (§9.6).",
+      "coste_implantacion": "Bajo: modulos/analisis, modulos/ejecucion, modulos/informe, principal.py, configuración y tests.",
+      "impacto_estimado": {
+        "cobertura": "0",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "Despreciable",
+        "almacenamiento": "unos 50 KB más por JSON de estado; adjunto más ligero mientras haya columnas vacías"
+      }
+    },
+    {
       "id": "FA-MEDIA-SESION",
       "titulo": "Rel Volume no se mide tras una media sesión de la bolsa de Nueva York",
       "tipo": "rigor",

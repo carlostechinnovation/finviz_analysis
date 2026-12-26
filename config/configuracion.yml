@@ -58,6 +58,7 @@ analisis:
   umbral_puntos: 16           # mismo umbral que la web (PUNTOS_MINIMOS_COMPRA): por debajo, "(poco)"
   puntos_maximos: 26.31       # maximo teorico (diseno_funcional.md 7.1): verde mas intenso
   saturacion_diff_pct: 100    # |diff| al que la celda llega al rojo o verde mas intenso
+  aviso_salto_puntos: 5       # |variacion semanal| en puntos que se avisa en el resumen y satura el color de su columna
   tolerancia_dias: 6          # el dato de referencia de un diff puede ser hasta 6 dias anterior a la fecha objetivo
   top_n: 10
   correlacion:

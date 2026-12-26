@@ -30,7 +30,9 @@ def test_detalle_horizontes_tolerancia_y_orden():
         ("2026-11-21", "D", 8, 1),                                   # ultimo dato antiguo
     ]
     d = detalle(_df(filas), tolerancia_dias=6).set_index("ticker")
-    assert list(d.index) == ["C", "A", "B", "D"]                     # diff_last_week desc, vacios al final
+    assert list(d.index) == ["C", "A", "B", "D"]                     # diferencia en puntos desc, vacios al final
+    assert d.loc["C", "diff_last_week_puntos"] == 5 and d.loc["A", "diff_last_week_puntos"] == 2
+    assert math.isnan(d.loc["B", "diff_last_week_puntos"])
     assert d.loc["A", "diff_last_week"] == pytest.approx(10.0)
     assert d.loc["A", "diff_last_month"] == pytest.approx(37.5)      # objetivo 2026-10-28: dato del 10-24
     assert d.loc["A", "diff_last_3_months"] == pytest.approx(83.3333, rel=1e-4)
@@ -38,6 +40,29 @@ def test_detalle_horizontes_tolerancia_y_orden():
     assert math.isnan(d.loc["B", "diff_last_week"])                   # 14 dias de hueco > 7 + 6
     assert d.loc["D", "fecha"] == pd.Timestamp("2026-11-21")
     assert math.isnan(d.loc["A", "diff_last_6_months"])               # no hay dato cerca de 2026-05-28
+
+
+def test_detalle_ordena_por_puntos_y_no_por_porcentaje():
+    """Con notas cercanas a 0 el % se dispara; a igual diferencia (0,25 las dos), por ticker."""
+    filas = [("2026-11-21", "Z", 0.01, 1), ("2026-11-28", "Z", 0.26, 1),       # +2.500 %
+             ("2026-11-21", "Y", 16.85, 1), ("2026-11-28", "Y", 17.10, 1),
+             ("2026-11-21", "X", 16, 1), ("2026-11-28", "X", 19, 1)]
+    d = detalle(_df(filas), tolerancia_dias=6)
+    assert list(d["ticker"]) == ["X", "Y", "Z"] and list(d["diff_last_week_puntos"]) == [3, 0.25, 0.25]
+
+
+def test_cruces_de_umbral_y_saltos():
+    filas = [("2026-11-21", t, p, 1) for t, p in [("A", 15.99), ("B", 16), ("C", 20), ("D", 3), ("E", 17), ("G", -80)]] + \
+            [("2026-11-28", t, p, 1) for t, p in [("A", 16), ("B", 15.75), ("C", 10), ("D", -2), ("E", 18), ("F", 30),
+                                                   ("G", 19)]]
+    m = movimientos(_df(filas), 1, 16, 5)                      # n no recorta ni los cruces ni los saltos
+    assert list(m["entran"]["ticker"]) == ["G", "A"]           # 16 exacto ya llega; F no estaba: no cruza
+    assert list(m["salen"]["ticker"]) == ["C", "B"]
+    assert list(m["saltos"]["ticker"]) == ["G", "C", "D"]      # por tamano, en los dos sentidos; 5 justos cuentan
+    assert list(m["saltos"].columns) == list(m["entran"].columns)
+    assert movimientos(_df(filas), 1, 16)["saltos"].empty      # sin umbral de salto, ninguno
+    una = movimientos(_df(filas[:6]), 1, 16, 5)
+    assert una["entran"].empty and una["salen"].empty and una["saltos"].empty
 
 
 def test_estadisticas_y_movimientos():

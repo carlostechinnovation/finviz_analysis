@@ -18,7 +18,8 @@ Ciclo semanal por lotes con lanzamiento diario (diseno_informatico.md 6.1).
   5. Tras un lote con bloqueo del proxy se espera lectura.espera_bloqueo_min.
 
 El JSON de estado por fecha (rutas.dir_ejecuciones) solo guarda las
-estadisticas del informe (lotes con sus tiempos, tickers pedidos): la
+datos del informe que no van en la tabla (lotes con sus tiempos, tickers
+pedidos y estado de la dilucion de cada empresa guardada): la
 decision y el punto de reanudacion salen de la tabla y del log.
 """
 import datetime as dt
@@ -65,6 +66,7 @@ class Estado:
     lotes: list = field(default_factory=list)       # [Lote]
     terminada: bool = False
     email_enviado: bool = False
+    dilucion: dict = field(default_factory=dict)    # ticker guardado -> "ok", "alerta" o "sin_datos"
 
     @property
     def fecha_date(self) -> dt.date:
@@ -193,6 +195,8 @@ class Ejecutor:
             pedidos = set(tickers)
             filas = [(p.ticker, p.puntos, p.precio) for p in lectura.validas() if p.ticker in pedidos]
             n_guardados = self.repo.guardar(estado.fecha_date, filas)
+            estado.dilucion.update({p.ticker: p.dilucion for p in lectura.validas()
+                                    if p.ticker in pedidos and p.dilucion})
             for t in tickers:   # tras guardar: GUARDADO solo si ya esta en la tabla
                 logger.info(registro.linea_ticker(t, ronda, *_resultado_ticker(lectura.puntuaciones.get(t))))
         except Exception as exc:   # un lote fallido no para la ejecucion: sus tickers van a la repesca

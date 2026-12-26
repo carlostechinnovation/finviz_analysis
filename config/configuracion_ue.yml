@@ -57,6 +57,7 @@ analisis:
   umbral_puntos: 16           # el mismo que EE. UU. en la v1 (revision tras ~8 ciclos: FA-UE-CALIBRACION)
   puntos_maximos: 25.01       # sin Short Float (N/A en la UE, 0 puntos): 26,31 - 1,30 (diseno_funcional.md 10.5)
   saturacion_diff_pct: 100
+  aviso_salto_puntos: 5
   tolerancia_dias: 6
   top_n: 10
   correlacion:

@@ -5,7 +5,9 @@ Informe de cada ejecucion semanal (diseno_funcional.md 9.5-9.6):
     y ultima descarga de empresa), objetivo, los filtros (JavaScript
     embebido: buscador por ticker, "Con 16 puntos o mas", "Ocultar las que
     no tienen dato en esta ejecucion" y "Excluir sectores") y la tabla de
-    DETALLE, una fila por ticker, ordenada por diff_last_week descendente y reordenable pinchando en la cabecera;
+    DETALLE, una fila por ticker, ordenada por la diferencia semanal en
+    puntos descendente y reordenable pinchando en la cabecera. Las columnas
+    sin ningun dato todavia (p. ej. diff_last_12_months) no salen;
   - cuerpo del email (HTML y texto plano): el resumen ejecutivo, en
     secciones "TITULO: texto" con vinetas.
 
@@ -13,7 +15,9 @@ Colores de la tabla de detalle:
   - puntos >= umbral: escala de verdes, mas intensa cuantos mas puntos (del
     umbral al maximo teorico); por debajo: fondo gris claro;
   - diff_*: rojos si son negativos y verdes si son positivos, mas intensos
-    cuanto mayor es |diff|, saturando en analisis.saturacion_diff_pct;
+    cuanto mayor es |diff|, saturando en analisis.saturacion_diff_pct (el
+    semanal en puntos, en analisis.aviso_salto_puntos);
+  - dilucion: fondo rojo claro si hay alerta (-99 puntos);
   - empresas sin dato en esta ejecucion (se muestra el ultimo conocido): todo en gris.
 """
 import datetime as dt
@@ -26,7 +30,7 @@ from urllib.parse import quote
 import pandas as pd
 
 from modulos.analisis.logica import (COLUMNA_CORRELACION, COLUMNA_CORRELACION_N, COLUMNA_CORRELACION_SIGNIFICATIVA,
-                                     HORIZONTES, Correlaciones)
+                                     COLUMNA_DIF_PUNTOS, HORIZONTES, Correlaciones)
 from modulos.espacio.logica import texto_tamano
 from modulos.universo.sectores import SECTORES_FINVIZ, nombre_sector
 
@@ -41,6 +45,10 @@ URL_FICHA_FINVIZ = "https://finviz.com/stock?t={ticker}&p=w"
 FUENTE_FICHA_POR_DEFECTO = "Finviz"
 COLUMNA_SECTOR = "Sector"
 COLUMNA_NOMBRE = "Nombre"
+COLUMNA_DILUCION = "Dilución"
+# Estado de la dilucion (data-dilucion de la web) -> texto; sin guardar (informes anteriores), vacio
+TEXTOS_DILUCION = {"ok": "ok", "alerta": "alerta", "sin_datos": "sin datos"}
+ESTILO_ALERTA = "background:#f8d7d4;color:#1a1a1a"
 # Cabecera de COLUMNA_CORRELACION en el adjunto: dice lo que mide (diseno_funcional.md 9.7)
 CABECERA_CORRELACION = "Correlación Δpuntos semana VS incremento_precio semana siguiente"
 MARCA_SIGNIFICATIVA = "*"   # correlacion significativa tras Benjamini-Hochberg
@@ -97,6 +105,11 @@ def fecha_hora(texto: str | None) -> str:
     return f"{fecha_corta(d)} {d:%H:%M}"
 
 
+def con_signo(x) -> str:
+    """Diferencia en puntos: 2 -> '+2,00', -0.25 -> '-0,25'. Vacio si no hay dato."""
+    return "" if _vacio(x) else ("+" if x > 0 else "") + numero(x)
+
+
 # ------------------------------------------------------------------ colores
 def _mezcla(a, b, t: float) -> tuple:
     t = min(1.0, max(0.0, t))
@@ -140,6 +153,13 @@ def estilo_diff(valor, saturacion: float) -> tuple[str, str]:
     if _vacio(valor):
         return "", ""
     return _estilo_divergente(valor, saturacion), porcentaje(valor)
+
+
+def estilo_dif_puntos(valor, saturacion: float) -> tuple[str, str]:
+    """(estilo CSS, texto) de la diferencia semanal en puntos, con los colores de los diff_*."""
+    if _vacio(valor):
+        return "", ""
+    return _estilo_divergente(valor, saturacion), con_signo(valor)
 
 
 def estilo_correlacion(rho, significativa) -> tuple[str, str]:
@@ -192,6 +212,8 @@ class Resumen:
     fuente_ficha: str = FUENTE_FICHA_POR_DEFECTO   # email.fuente_ficha: "Finviz" o "Yahoo"
     sectores: dict = field(default_factory=dict)   # ticker -> codigo de SECTORES_FINVIZ
     nombres: dict = field(default_factory=dict)    # ticker -> nombre de la empresa (columna Name del universo)
+    dilucion: dict = field(default_factory=dict)   # ticker -> clave de TEXTOS_DILUCION, de esta ejecucion
+    salto: float = 5.0                             # analisis.aviso_salto_puntos
 
 
 @dataclass
@@ -253,8 +275,12 @@ def _tabla_html(cabeceras: list[str], filas: list[list]) -> str:
 def _filas_movimientos(df: pd.DataFrame, r: "Resumen") -> list[list]:
     return [[enlace_ficha(m.ticker, r.url_ficha), TextoIzquierda(nombre_sector(r.sectores.get(m.ticker))),
              TextoIzquierda(r.nombres.get(m.ticker, "")), numero(m.puntos_antes), numero(m.puntos_ahora),
-             ("+" if m.dif_puntos > 0 else "") + numero(m.dif_puntos), porcentaje(m.dif_pct)]
+             con_signo(m.dif_puntos), porcentaje(m.dif_pct)]
             for m in df.itertuples()]
+
+
+CABECERAS_MOVIMIENTOS = ["Ticker", COLUMNA_SECTOR, COLUMNA_NOMBRE, "Puntos antes", "Puntos ahora", "Dif. puntos",
+                         "Dif.% última semana"]
 
 
 def _texto_correlacion(c: Correlaciones) -> list[str]:
@@ -298,8 +324,7 @@ def _vinetas_movimientos(r: "Resumen", umbral: str) -> list[Vineta]:
     if len(mv["fechas"]) != 2:
         return [Vineta(f"Top {n}: Hace falta una segunda ejecución para comparar."),
                 Vineta(f"Bottom {n}: Hace falta una segunda ejecución para comparar.")]
-    cab = ["Ticker", COLUMNA_SECTOR, COLUMNA_NOMBRE, "Puntos antes", "Puntos ahora", "Dif. puntos",
-           "Dif.% última semana"]
+    cab = CABECERAS_MOVIMIENTOS
     entre = f"de {fecha_corta(mv['fechas'][0])} a {fecha_corta(mv['fechas'][1])}"
     vinetas = []
     for nombre, clave, que, ninguna in (
@@ -310,6 +335,30 @@ def _vinetas_movimientos(r: "Resumen", umbral: str) -> list[Vineta]:
                               (cab, _filas_movimientos(df, r)))
                        if len(df) else Vineta(f"{nombre} {n} que {que}: {ninguna}"))
     return vinetas
+
+
+def _vinetas_cruces_y_saltos(r: "Resumen", umbral: str) -> list[Vineta]:
+    """
+    Empresas que cruzan el umbral entre las dos ultimas ejecuciones (todas) y
+    saltos de r.salto puntos o mas de cualquier empresa (los top_n mayores),
+    con el estado de la dilucion, que es la causa mas habitual.
+    """
+    mv = r.movimientos
+    if len(mv["fechas"]) != 2:
+        return []   # ya lo dicen el top y el bottom
+    vinetas = []
+    for clave, que in (("entran", f"Entran en >={umbral} puntos"), ("salen", f"Salen de >={umbral} puntos")):
+        df = mv[clave]
+        vinetas.append(Vineta(f"{que} ({len(df)}):", (CABECERAS_MOVIMIENTOS, _filas_movimientos(df, r)))
+                       if len(df) else Vineta(f"{que}: ninguna."))
+    saltos, que = mv["saltos"], f"Saltos de {numero(r.salto, 0)} puntos o más, conviene revisarlos"
+    if not len(saltos):
+        return [*vinetas, Vineta(f"{que}: ninguno.")]
+    primeros = saltos.head(r.top_n)
+    cuantos = f"{len(saltos)}; se ven los {len(primeros)} mayores" if len(saltos) > len(primeros) else len(saltos)
+    filas = [[*fila, TextoIzquierda(TEXTOS_DILUCION.get(r.dilucion.get(t), ""))]
+             for t, fila in zip(primeros["ticker"], _filas_movimientos(primeros, r))]
+    return [*vinetas, Vineta(f"{que} ({cuantos}):", ([*CABECERAS_MOVIMIENTOS, COLUMNA_DILUCION], filas))]
 
 
 def campos_encabezado(r: Resumen) -> list[tuple[str, str]]:
@@ -348,6 +397,7 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
             Vineta(f"Hay {pu['n_umbral']} empresas (de {pu['n_total']}) que tienen >= {umbral} puntos. "
                    f"--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya."),
             *_vinetas_movimientos(r, umbral),
+            *_vinetas_cruces_y_saltos(r, umbral),
         ]),
         Seccion('CORRELACIÓN "PUNTUACIÓN VS PRECIO"', vinetas=[Vineta(t) for t in correlacion]),
         Seccion("ESPACIO EN DISCO", vinetas=[
@@ -498,7 +548,7 @@ JS_ORDEN = """
   });
 })();
 """
-COLUMNA_ORDEN_INICIAL = next(iter(HORIZONTES))   # diff_last_week: el orden en que llega analisis.detalle
+COLUMNA_ORDEN_INICIAL = COLUMNA_DIF_PUNTOS   # el orden en que llega analisis.detalle
 
 
 def _cabecera_ordenable(columna: str, tipo: str) -> str:
@@ -509,10 +559,19 @@ def _cabecera_ordenable(columna: str, tipo: str) -> str:
 
 
 def _celda_numero(valor, texto: str, estilo: str = "", nota: str = "") -> str:
-    """Celda numerica: muestra el texto redondeado y guarda en data-v el valor con el que se ordena."""
-    exacto = "" if _vacio(valor) else repr(round(float(valor), 6))
+    """
+    Celda numerica: muestra el texto redondeado y guarda en data-v el valor
+    con el que se ordena. Sin dato no lleva data-v (JS_ORDEN la toma por vacia
+    por su texto) ni style: con miles de celdas vacias, se nota en el tamano.
+    """
+    exacto = "" if _vacio(valor) else f' data-v="{round(float(valor), 6)!r}"'
+    aspecto = f' style="{estilo}"' if estilo else ""
     titulo = f' title="{escape(nota)}"' if nota else ""
-    return f'<td class="n" data-v="{exacto}" style="{estilo}"{titulo}>{escape(texto)}</td>'
+    return f'<td class="n"{exacto}{aspecto}{titulo}>{escape(texto)}</td>'
+
+
+def _con_dato(detalle: pd.DataFrame, columna: str) -> bool:
+    return columna in detalle and bool(detalle[columna].notna().any())
 
 
 def _filtros_html(umbral: str, n_antiguas: int) -> str:
@@ -531,8 +590,16 @@ def _filtros_html(umbral: str, n_antiguas: int) -> str:
 
 def adjunto_html(r: Resumen) -> str:
     """Pagina autocontenida con la tabla de DETALLE, sus filtros y su cabecera ordenable."""
+    # Las columnas sin ningun dato no salen; la diferencia semanal en puntos, siempre: es el orden inicial
+    horizontes = [h for h in HORIZONTES if _con_dato(r.detalle, h)]
+    con_dilucion = any(t in r.dilucion for t in r.detalle["ticker"])
+    con_correlacion = _con_dato(r.detalle, COLUMNA_CORRELACION)
     columnas = {"ticker": "texto", COLUMNA_SECTOR: "texto", COLUMNA_NOMBRE: "texto", "puntos_solvencia": "numero",
-                "fecha": "fecha", **dict.fromkeys(HORIZONTES, "numero"), CABECERA_CORRELACION: "numero"}
+                **({COLUMNA_DILUCION: "texto"} if con_dilucion else {}), "fecha": "fecha",
+                COLUMNA_DIF_PUNTOS: "numero", **dict.fromkeys(horizontes, "numero"),
+                **({CABECERA_CORRELACION: "numero"} if con_correlacion else {})}
+    sin_columna = [*([] if con_dilucion else [COLUMNA_DILUCION]), *(h for h in HORIZONTES if h not in horizontes),
+                   *([] if con_correlacion else [CABECERA_CORRELACION])]
     filas, n_antiguas = [], 0
     for fila in r.detalle.itertuples(index=False):
         d = fila._asdict()
@@ -550,17 +617,23 @@ def adjunto_html(r: Resumen) -> str:
         nombre = r.nombres.get(d["ticker"], "")
         celdas = [f"<td>{enlace}</td>", f"<td{sin_sector}>{escape(nombre_sector(sector))}</td>",
                   f'<td class="nombre" title="{escape(nombre)}">{escape(nombre)}</td>',
-                  _celda_numero(d["puntos_solvencia"], texto, estilo),
-                  f"<td{nota_fecha}>{pd.Timestamp(d['fecha']):%Y-%m-%d}</td>"]
-        for h in HORIZONTES:
-            estilo, texto = estilo_diff(d[h], r.saturacion)
+                  _celda_numero(d["puntos_solvencia"], texto, estilo)]
+        if con_dilucion:   # el estado es de esta ejecucion: no se le pone a un dato anterior
+            dilucion = None if antigua else r.dilucion.get(d["ticker"])
+            aspecto = f' style="{ESTILO_ALERTA}"' if dilucion == "alerta" else ""
+            celdas.append(f"<td{aspecto}>{TEXTOS_DILUCION.get(dilucion, '')}</td>")
+        celdas.append(f"<td{nota_fecha}>{pd.Timestamp(d['fecha']):%Y-%m-%d}</td>")
+        for columna, (estilo, texto) in (
+                (COLUMNA_DIF_PUNTOS, estilo_dif_puntos(d[COLUMNA_DIF_PUNTOS], r.salto)),
+                *((h, estilo_diff(d[h], r.saturacion)) for h in horizontes)):
             if antigua and texto:
                 estilo = ESTILO_ANTIGUA
-            celdas.append(_celda_numero(d[h], texto, estilo))
-        correlacion, significativa = d.get(COLUMNA_CORRELACION), d.get(COLUMNA_CORRELACION_SIGNIFICATIVA)
-        estilo, texto = estilo_correlacion(correlacion, significativa)
-        celdas.append(_celda_numero(correlacion, texto, estilo, nota_correlacion(
-            d.get(COLUMNA_CORRELACION_N), significativa, r.correlaciones.min_pares)))
+            celdas.append(_celda_numero(d[columna], texto, estilo))
+        if con_correlacion:
+            correlacion, significativa = d.get(COLUMNA_CORRELACION), d.get(COLUMNA_CORRELACION_SIGNIFICATIVA)
+            estilo, texto = estilo_correlacion(correlacion, significativa)
+            celdas.append(_celda_numero(correlacion, texto, estilo, nota_correlacion(
+                d.get(COLUMNA_CORRELACION_N), significativa, r.correlaciones.min_pares)))
         filas.append(f'<tr data-ticker="{escape(str(d["ticker"]).upper())}" data-nombre="{escape(nombre.upper())}" '
                      f'data-sector="{sector or ""}" data-solvente="{int(solvente)}" data-antigua="{int(antigua)}">'
                      + "".join(celdas) + "</tr>")
@@ -572,9 +645,13 @@ def adjunto_html(r: Resumen) -> str:
     leyenda = [
         f"Puntos: gris si < {umbral}; escala de verdes >= {umbral}. Máximo teórico: {numero(r.maximo)}",
         "Diferenciales (diff): variación en % del último dato de cada empresa frente al de hace una semana, "
-        "1, 3, 6, 9 y 12 meses. Colores rojo a verde.",
+        f"1, 3, 6, 9 y 12 meses. El semanal va también en puntos ({COLUMNA_DIF_PUNTOS}), porque el % se dispara "
+        "con notas cercanas a 0. Colores rojo a verde.",
         "En gris y cursiva: empresas sin dato en esta ejecución. Se muestra el último conocido, con su fecha, y sus "
         "diferenciales son los de entonces.",
+        *([f"{COLUMNA_DILUCION}: \"alerta\" = las acciones en circulación crecen un 20 % o más en un año (−99 puntos); "
+           "\"sin datos\" = no se pudo comprobar."] if con_dilucion else []),
+        *([f"Columnas que aún no salen, por no tener ningún dato: {'; '.join(sin_columna)}."] if sin_columna else []),
         f"{CABECERA_CORRELACION}: rho de Spearman, con todo el histórico de cada empresa, entre la variación "
         "SEMANAL de los puntos y la del precio la SEMANA SIGUIENTE. Colores rojo (negativa), blanco (0) y verde "
         f"(positiva); {MARCA_SIGNIFICATIVA} = significativa tras Benjamini-Hochberg. Requiere al menos "
