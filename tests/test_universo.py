@@ -37,7 +37,7 @@ def test_normalizar_y_alias():
 
 def test_universo_ausente(tmp_path):
     import pytest
-    with pytest.raises(FileNotFoundError, match="iShares"):
+    with pytest.raises(FileNotFoundError, match="medallion_comun"):
         leer_universo(tmp_path / "no.csv")
 
 

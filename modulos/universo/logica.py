@@ -1,7 +1,7 @@
 """
 Universo de empresas (rutas.universo_csv):
-  - EE. UU.: la cartera del ETF iShares IWV (Russell 3000), en
-    permanentes/russell3000_bruto.csv, tal como se descarga de la web del ETF
+  - EE. UU.: la cartera del ETF iShares IWV (Russell 3000), la lista unica de
+    medallion_comun, con el formato con que se descarga de la web del ETF
     (diseno_funcional.md 9.1; mismo fichero y mismos filtros que bolsa);
   - UE (config/configuracion_ue.yml): permanentes/indices_ue.csv, copia del de
     bolsa, con el mismo formato (cabecera "Fund Holdings as of", linea en
@@ -61,9 +61,9 @@ def empresas_universo(ruta: Path) -> list[tuple[str, dict]]:
     ruta = Path(ruta)
     if not ruta.exists():
         raise FileNotFoundError(
-            f"No existe {ruta}: en EE. UU., descarga la cartera de iShares IWV ('Detailed Holdings "
-            f"and Analytics', CSV); en la UE, copia permanentes/indices_ue.csv de bolsa. Guardala con "
-            f"ese nombre (diseno_informatico.md 10.2)")
+            f"No existe {ruta}: en EE. UU., clona medallion_comun junto a este proyecto o "
+            f"actualizalo; en la UE, copia permanentes/indices_ue.csv de bolsa "
+            f"(diseno_informatico.md 10.2)")
     filas = filas_universo(ruta)
     empresas, vistos = [], set()
     for f in filas:

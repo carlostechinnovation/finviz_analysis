@@ -51,7 +51,8 @@ bolsa:
 - `sql/` — creacion del schema y la tabla.
 - `config/` — `configuracion.yml` (versionado, sin secretos).
 - `planificacion/` — envoltorio de Task Scheduler y comando `schtasks`.
-- `permanentes/` — universo `russell3000_bruto.csv` (fuera de git).
+- `permanentes/` — universo de la UE `indices_ue.csv` (fuera de git). El de EE. UU. es la lista
+  unica de `medallion_comun` (`rutas.universo_csv`).
 - `volatiles/` — vacia en el repositorio; los datos de ejecucion van a
   `C:\finvizanalysis`.
 

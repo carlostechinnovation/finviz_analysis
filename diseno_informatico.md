@@ -138,7 +138,7 @@ modulos/
 sql/crear_solvencia.sql          schema y tabla (§7)
 planificacion/                   envoltorios de Task Scheduler (run_solvencia_auto.bat y, del modo UE,
                                   run_solvencia_ue_auto.bat) y comandos schtasks (§11)
-permanentes/                     universos (russell3000_bruto.csv e indices_ue.csv, fuera de git)
+permanentes/                     universo de la UE (indices_ue.csv, fuera de git)
 volatiles/                       vacia en el repositorio (los datos van a C:\finvizanalysis)
 tests/
 ├── precio.test.js               marca data-precio (web)
@@ -239,7 +239,7 @@ Es un proceso Python separado de la web. Se lanza todas las noches a las 23:00 (
 ```
 Task Scheduler (diaria 23:00, hora de Madrid, SYSTEM)
   -> planificacion/run_solvencia_auto.bat -> ejecutar.bat -> principal.py
-       universo   (permanentes/russell3000_bruto.csv, cartera de iShares IWV)
+       universo   (medallion_comun/permanentes/russell3000_bruto.csv, iShares IWV)
        lotes de 100 -> Chromium sin ventana -> https://carlostechinnovation.github.io/finviz_analysis/?sin_cache=1&tickers=...
                          (la web pide las fichas y la SEC al proxy propio; §1)
                       <- marcas data-* de la fila de puntos (§3 paso 0)
@@ -384,8 +384,7 @@ Schema `finvizanalysis` (`bd.database`; el `mariadb.database` del fichero de sec
 ## 9. Entorno, instalación y tests del proceso semanal
 
 ```bat
-:: Una vez por equipo: copiar el universo, que git no trae (§10.2). Si el equipo no tiene bolsa, descargarlo de iShares
-copy C:\DATOS\GITHUB\bolsa\permanentes\russell3000_bruto.csv C:\DATOS\GITHUB\finviz_analysis\permanentes\
+:: Una vez por equipo: clonar medallion_comun (privado) en C:\DATOS\GITHUB: trae la lista del Russell 3000 (§10.2)
 :: Y, para el modo UE (§14.4), el universo de BOLSA UE
 copy C:\DATOS\GITHUB\bolsa\permanentes\indices_ue.csv C:\DATOS\GITHUB\finviz_analysis\permanentes\
 
@@ -446,7 +445,7 @@ Los tests de pytest cubren:
 
 `config/configuracion.yml` se versiona y no lleva secretos. Cada clave está comentada en el propio fichero. `config/configuracion_ue.yml`, la del modo UE, tiene las mismas claves con otros valores (§14.2):
 
-- **`rutas`**: carpetas de datos (`C:\finvizanalysis\…`, fuera del repositorio), prefijo de los logs (`prefijo_log`), universo (`permanentes\russell3000_bruto.csv`; las rutas relativas parten de la raíz del repositorio) y fichero de secretos.
+- **`rutas`**: carpetas de datos (`C:\finvizanalysis\…`, fuera del repositorio), prefijo de los logs (`prefijo_log`), universo (`C:\DATOS\GITHUB\medallion_comun\permanentes\russell3000_bruto.csv`; las rutas relativas parten de la raíz del repositorio) y fichero de secretos.
 - **`bd`**: schema y tabla.
 - **`web.url`**: la web publicada.
 - **`lectura`**: tamaño de lote, esperas, cupo del proxy (con las peticiones máximas por empresa), repesca, bloqueo y tickers de `--comprobar` (`tickers_comprobacion`).
@@ -466,7 +465,7 @@ Las credenciales quedan en claves internas (`_bd`, `_email`) que nunca se escrib
 
 ### 10.2. Universo
 
-En ishares.com, en la página del ETF **iShares Russell 3000 (IWV)**, descargar "Detailed Holdings and Analytics" (CSV) y guardarlo, tal cual, como `permanentes\russell3000_bruto.csv`. Es el mismo fichero que bolsa (`bolsa\permanentes\russell3000_bruto.csv`). No se versiona (`.gitignore`): es contenido de BlackRock y el repositorio es público. Por eso `git pull` no lo trae y hay que copiarlo a mano en cada equipo nuevo (§9). Sin él, el lanzamiento falla antes de abrir la web, con `FileNotFoundError` y email de error, y no escribe nada en la tabla. Conviene renovarlo cada trimestre, tras la reconstitución del índice.
+En ishares.com, en la página del ETF **iShares Russell 3000 (IWV)**, descargar "Detailed Holdings and Analytics" (CSV) y guardarlo, tal cual, como `permanentes\russell3000_bruto.csv` **del repositorio `medallion_comun`**: es la lista única que comparten bolsa, diia, cetab y este proyecto (`rutas.universo_csv`). Aquí no se guarda copia (es contenido de BlackRock y este repositorio es público; `medallion_comun` es privado). Cada equipo necesita `medallion_comun` clonado (§9). Sin él, el lanzamiento falla antes de abrir la web, con `FileNotFoundError` y email de error, y no escribe nada en la tabla. Conviene renovarlo cada trimestre, tras la reconstitución del índice.
 
 **Modo UE.** `permanentes\indices_ue.csv` es el universo de BOLSA UE, que bolsa sí versiona (`bolsa\permanentes\indices_ue.csv`, 1.537 empresas). Aquí también queda fuera de git y se copia a mano (§14.4). Si bolsa lo cambia, se copia de nuevo y se regenera `docs/sectores_ue.csv` (§14.3).
 
@@ -557,7 +556,7 @@ La misma web y el mismo proceso semanal para las empresas de BOLSA UE (bolsas de
 |---|---|---|
 | `rutas.dir_base` y carpetas | `C:\finvizanalysis\…` | `C:\finvizanalysis\ue\…` |
 | `rutas.prefijo_log` | `finvizanalysis` | `finvizanalysis_ue` (`finvizanalysis_ue.log`, `finvizanalysis_ue_lanzamiento.log`…) |
-| `rutas.universo_csv` | `permanentes\russell3000_bruto.csv` | `permanentes\indices_ue.csv` |
+| `rutas.universo_csv` | `C:\DATOS\GITHUB\medallion_comun\permanentes\russell3000_bruto.csv` | `permanentes\indices_ue.csv` |
 | `bd.tabla` | `solvencia` | `solvencia_ue` |
 | `web.url` | la web publicada | la web publicada con `?mercado=ue` |
 | `lectura.proxy_peticiones_max_por_ticker` | 4 | 3 |

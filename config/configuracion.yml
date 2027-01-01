@@ -17,9 +17,9 @@ rutas:
   dir_logs: C:\finvizanalysis\volatiles\logs
   # Logs finvizanalysis.log (ciclo) y finvizanalysis_lanzamiento.log (decision diaria); el modo UE usa otro
   prefijo_log: finvizanalysis
-  # Universo: cartera del ETF iShares IWV (Russell 3000). Ruta relativa = desde la raiz del repositorio.
-  # No se versiona (.gitignore): ver diseno_informatico.md 10.2 para descargarlo.
-  universo_csv: permanentes\russell3000_bruto.csv
+  # Universo: cartera del ETF iShares IWV (Russell 3000). Lista unica de todos los
+  # proyectos, en el repositorio privado medallion_comun (diseno_informatico.md 10.2).
+  universo_csv: C:\DATOS\GITHUB\medallion_comun\permanentes\russell3000_bruto.csv
   # Secretos: FUERA del repositorio. Bloques 'mariadb', 'email' y opcional 'finvizanalysis'. Solo lectura.
   dir_secretos: C:\bolsa\secretos\secretos.yml
 
