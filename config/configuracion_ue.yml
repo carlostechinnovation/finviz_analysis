@@ -60,6 +60,7 @@ analisis:
   aviso_salto_puntos: 5
   tolerancia_dias: 6
   top_n: 10
+  min_semanas_apuestas: 26    # semanas minimas para decir a cuantas apuestas distintas equivalen las solventes
   correlacion:
     min_pares: 8
     max_hueco_dias: 10

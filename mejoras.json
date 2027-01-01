@@ -294,6 +294,23 @@
         "tiempo_calculo": "+ minutos",
         "almacenamiento": "pocos MB"
       }
+    },
+    {
+      "id": "FA-APUESTAS-DISTINTAS",
+      "titulo": "Cuántas apuestas distintas hay entre las empresas solventes",
+      "tipo": "diagnóstico",
+      "estado": "implementado pendiente de probar",
+      "fecha_estado": "2027-01-01",
+      "pendiente": "Esperar a tener 26 semanas de precios por empresa: entonces sale una línea en PUNTUACIONES del email. Hasta entonces no dice nada.",
+      "descripcion": "Reparto de las empresas solventes (>= 16 puntos) entre grupos que se mueven juntos, como en la página /grafos de bolsa.",
+      "coste_implantacion": "1 día",
+      "impacto_estimado": {
+        "cobertura": "≈",
+        "peticiones_proxy": "0",
+        "tiempo_calculo": "≈",
+        "almacenamiento": "≈"
+      },
+      "notas": "Idea de grafos del 2027-01-01. 2027-01-01: se hace con los precios semanales propios, no con los grupos de /grafos de bolsa. diseno_funcional.md 9.9."
     }
   ],
   "referencias": [

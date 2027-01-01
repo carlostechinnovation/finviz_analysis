@@ -75,6 +75,14 @@ def _resumen(tmp_path):
                                        {"AAA": "ALPHA HOLDINGS INC", "BBB": "beta & Co"})   # CCC: sin nombre
 
 
+def test_apuestas_distintas_solo_con_dato(tmp_path):
+    r = _resumen(tmp_path)
+    assert r.apuestas["distintas"] is None and "apuestas distintas" not in cuerpo_html(r)
+    r.apuestas = {"semanas": 30, "min_semanas": 26, "n": 80, "distintas": 11.7}
+    assert "80 de las empresas solventes equivalen a unas 12 apuestas distintas" in cuerpo_html(r)
+    assert "12 apuestas distintas" in cuerpo_texto(r)
+
+
 def test_adjunto_html(tmp_path):
     r = _resumen(tmp_path)
     html = adjunto_html(r)

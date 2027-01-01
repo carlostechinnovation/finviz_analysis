@@ -573,6 +573,13 @@ Después va en secciones `TÍTULO: texto`, cada una con sus viñetas, y en este 
 - **Precio de Finviz.** Es el último cotizado que muestra la ficha, sin ajustar por dividendos. La rentabilidad semanal de las empresas que reparten dividendo se infravalora ligeramente en la semana del pago.
 - **Correlación no es causalidad.** Una relación predictiva positiva diría que la puntuación anticipa el precio, no que lo cause. Con pocas semanas por empresa el estudio tiene poca potencia: que no se detecte relación no prueba que no exista.
 
+### 9.9. ¿Cuántas apuestas distintas hay entre las solventes?
+
+El screener prima el mismo tipo de empresa, así que muchas solventes pueden moverse juntas. El resumen dice a cuántas apuestas equivalen, con el rango efectivo de su matriz de correlaciones [52]: *n*² / Σρ². Vale *n* si ninguna se mueve con otra y 1 si todas se mueven igual.
+
+- **Datos:** rentabilidades semanales menos la media de todas las empresas esa semana. ρ² es el R² ajustado, que descuenta el ruido de tener pocas semanas.
+- **Mínimo:** 26 semanas por empresa (`analisis.min_semanas_apuestas`). Hasta tenerlas, el email no dice nada. Es una cifra orientativa y no cambia los puntos.
+
 ## 10. Modo UE (`?mercado=ue`)
 
 Finviz solo cubre acciones de EE. UU. El **modo UE** aplica la misma puntuación de solvencia a las empresas europeas de [BOLSA UE](https://github.com/carlostechinnovation/bolsa) y responde a las mismas dos preguntas que en EE. UU.: "¿por qué esta empresa no sale?" (la web, con `?mercado=ue`) y "¿cómo evoluciona la solvencia de todas?" (el proceso semanal con `config/configuracion_ue.yml`). Sin el parámetro, o con `?mercado=eeuu`, la web es exactamente la de siempre. Un valor desconocido avisa y usa EE. UU.
@@ -792,3 +799,5 @@ Es el mismo proceso de §9 con `--config config/configuracion_ue.yml`. Comparte 
 [52] J. W. Wilder, *New Concepts in Technical Trading Systems*, Trend Research, 1978.
 
 [53] S. Bhojraj, C. M. C. Lee y D. K. Oler, "What's My Line? A Comparison of Industry Classification Schemes for Capital Market Research", *Journal of Accounting Research*, 41(5), 745-774, 2003.
+
+[52] C. S. Bretherton, M. Widmann, V. P. Dymnikov, J. M. Wallace e I. Bladé, "The effective number of spatial degrees of freedom of a time-varying field", *Journal of Climate*, 12(7), 1999, pp. 1990-2009.

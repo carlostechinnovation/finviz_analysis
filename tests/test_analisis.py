@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from modulos.analisis.logica import (benjamini_hochberg, correlaciones, detalle, estadisticas,
+from modulos.analisis.logica import (apuestas_distintas, benjamini_hochberg, correlaciones, detalle, estadisticas,
                                      estadisticas_puntos, movimientos, pares_semanales, variacion_pct)
 from modulos.bd.logica import RepositorioMemoria
 
@@ -128,3 +128,25 @@ def test_correlacion_predictiva_detecta_relacion_y_exige_minimo():
 def test_correlacion_sin_datos_suficientes():
     c = correlaciones(_df([("2026-11-21", "A", 10, 1), ("2026-11-28", "A", 12, 2)]), 8, 10, 0.05)
     assert not c.suficientes and c.n_ejecuciones == 2
+
+
+def _semanas(rent):
+    """Precios semanales de una matriz semanas x empresas de rentabilidades; todas con 20 puntos."""
+    precios = 100 * np.cumprod(1 + np.vstack([np.zeros(rent.shape[1]), rent]), axis=0)
+    fechas = pd.date_range("2026-01-03", periods=len(precios), freq="7D")
+    return _df([(f, f"T{j:03d}", 20, precios[i, j]) for i, f in enumerate(fechas) for j in range(rent.shape[1])])
+
+
+def test_apuestas_distintas():
+    g = np.random.default_rng(3)
+    propias = g.normal(0, .03, (60, 40))
+    assert apuestas_distintas(_semanas(propias), 16, 26, 10)["distintas"] > 30
+    grupos = np.repeat(g.normal(0, .03, (60, 2)), 20, axis=1) + propias * .01      # dos grupos que se mueven al reves
+    r = apuestas_distintas(_semanas(grupos), 16, 26, 10)
+    assert r["n"] == 40 and r["semanas"] == 60 and r["distintas"] < 2.5
+
+
+def test_apuestas_sin_semanas_suficientes():
+    r = apuestas_distintas(_semanas(np.random.default_rng(3).normal(0, .03, (10, 40))), 16, 26, 10)
+    assert r["distintas"] is None and r["semanas"] == 10
+    assert apuestas_distintas(_df([]), 16, 26, 10)["distintas"] is None

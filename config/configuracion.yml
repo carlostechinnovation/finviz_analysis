@@ -61,6 +61,7 @@ analisis:
   aviso_salto_puntos: 5       # |variacion semanal| en puntos que se avisa en el resumen y satura el color de su columna
   tolerancia_dias: 6          # el dato de referencia de un diff puede ser hasta 6 dias anterior a la fecha objetivo
   top_n: 10
+  min_semanas_apuestas: 26    # semanas minimas para decir a cuantas apuestas distintas equivalen las solventes
   correlacion:
     min_pares: 8              # pares semanales minimos por empresa para calcular su Spearman
     max_hueco_dias: 10        # dos datos consecutivos mas separados no forman una semana

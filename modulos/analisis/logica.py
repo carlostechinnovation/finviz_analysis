@@ -186,6 +186,37 @@ def benjamini_hochberg(p_valores, alfa: float) -> np.ndarray:
     return mascara
 
 
+def apuestas_distintas(df: pd.DataFrame, umbral: float, min_semanas: int, max_hueco_dias: int) -> dict:
+    """
+    A cuantas apuestas distintas equivalen las empresas solventes de la ultima ejecucion (diseno_funcional.md 9.9):
+    n^2 / suma de rho^2 entre sus rentabilidades semanales menos la media de todas las empresas esa semana. rho^2 es
+    el R2 ajustado, que descuenta el ruido de tener pocas semanas.
+    {'semanas', 'min_semanas', 'n', 'distintas'}; sin min_semanas semanas (o con menos de 3 empresas), distintas es None.
+    """
+    fechas = fechas_ejecucion(df)
+    salida = {"semanas": 0, "min_semanas": min_semanas, "n": 0, "distintas": None}
+    if len(fechas) < 2:
+        return salida
+    precios = df.assign(precio=df["precio"].where(df["precio"] > 0)).pivot(index="fecha", columns="ticker", values="precio")
+    consecutivas = precios.index.to_series().diff().dt.days <= max_hueco_dias
+    rent = (precios / precios.shift(1) - 1)[consecutivas].dropna(how="all")
+    salida["semanas"] = len(rent)
+    ultima = df[(df["fecha"] == fechas[-1]) & (df["puntos_solvencia"] >= umbral)]["ticker"]
+    exceso = rent.sub(rent.mean(axis=1), axis=0)[list(ultima)]
+    exceso = exceso.loc[:, (exceso.count() >= min_semanas) & (exceso.std() > 1e-9)]
+    n = exceso.shape[1]
+    if n < 3:
+        return salida
+    rho = exceso.corr(min_periods=min_semanas).to_numpy()
+    con_dato = exceso.notna().to_numpy(dtype=float)
+    t = con_dato.T @ con_dato
+    with np.errstate(invalid="ignore", divide="ignore"):
+        r2 = (1 - (1 - rho ** 2) * (t - 1) / (t - 2))[~np.eye(n, dtype=bool)]
+    if not np.isfinite(r2).any():
+        return salida
+    return {**salida, "n": n, "distintas": n / (1 + (n - 1) * max(0.0, float(np.nanmean(r2))))}
+
+
 def _spearman(x: pd.Series, y: pd.Series, min_pares: int):
     ok = x.notna() & y.notna()
     x, y = x[ok], y[ok]

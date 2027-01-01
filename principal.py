@@ -134,6 +134,8 @@ def construir_resumen(config, repo, estado, universo, alias, sectores, nombres=N
         tamano_dir=tamano_directorio(config.ruta("dir_base")), tamano_tabla=repo.tamano_bytes(),
         umbral=float(p["umbral_puntos"]), maximo=float(p["puntos_maximos"]),
         saturacion=float(p["saturacion_diff_pct"]), top_n=int(p["top_n"]), url_web=config.get("web.url", ""),
+        apuestas=analisis.apuestas_distintas(df, float(p["umbral_puntos"]), int(p.get("min_semanas_apuestas", 26)),
+                                             int(p["correlacion"]["max_hueco_dias"])),
         avisos=avisos, mercado=mercado(config), sectores=sectores, nombres=nombres or {},
         url_ficha=str(config.get("email.url_ficha", informe.URL_FICHA_FINVIZ) or informe.URL_FICHA_FINVIZ),
         fuente_ficha=str(config.get("email.fuente_ficha", informe.FUENTE_FICHA_POR_DEFECTO)

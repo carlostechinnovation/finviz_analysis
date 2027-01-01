@@ -214,6 +214,7 @@ class Resumen:
     nombres: dict = field(default_factory=dict)    # ticker -> nombre de la empresa (columna Name del universo)
     dilucion: dict = field(default_factory=dict)   # ticker -> clave de TEXTOS_DILUCION, de esta ejecucion
     salto: float = 5.0                             # analisis.aviso_salto_puntos
+    apuestas: dict = field(default_factory=dict)   # analisis.apuestas_distintas
 
 
 @dataclass
@@ -366,6 +367,15 @@ def campos_encabezado(r: Resumen) -> list[tuple[str, str]]:
     return [("Proyecto", r.titulo), ("Objetivo", r.objetivo)]
 
 
+def _vinetas_apuestas(r: "Resumen") -> list[Vineta]:
+    """Solo cuando hay semanas suficientes: hasta entonces no se dice nada."""
+    a = r.apuestas
+    if not a or a["distintas"] is None:
+        return []
+    return [Vineta(f"Por cómo se mueven sus precios ({a['semanas']} semanas), {a['n']} de las empresas solventes "
+                   f"equivalen a unas {numero(a['distintas'], 0)} apuestas distintas.")]
+
+
 def secciones_resumen(r: Resumen) -> list[Seccion]:
     """Secciones del resumen ejecutivo tras el encabezado, en el orden del email (diseno_funcional.md 9.6)."""
     rc, du, pu = r.recuento, r.duraciones, r.puntos
@@ -396,6 +406,7 @@ def secciones_resumen(r: Resumen) -> list[Seccion]:
                    f"{pu['n_total']} empresas disponibles)."),
             Vineta(f"Hay {pu['n_umbral']} empresas (de {pu['n_total']}) que tienen >= {umbral} puntos. "
                    f"--> Sólo nos interesan éstas, que son solventes. El resto no las miro ya."),
+            *_vinetas_apuestas(r),
             *_vinetas_movimientos(r, umbral),
             *_vinetas_cruces_y_saltos(r, umbral),
         ]),
