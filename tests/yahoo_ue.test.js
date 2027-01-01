@@ -282,9 +282,9 @@ test("parseaSectoresUE y docs/sectores_ue.csv: solo codigos de SECTORES_FINVIZ",
         { "SAP.DE": "technology", "ITX.MC": "consumercyclical" });
     const mapa = Y.parseaSectoresUE(fs.readFileSync(path.join(DOCS, Y.FICHERO_SECTORES_UE), "utf8"));
     const validos = new Set(L.SECTORES_FINVIZ.map(s => s.codigo));
-    assert.ok(Object.keys(mapa).length > 150, "el universo UE tiene unas 195 empresas");
+    assert.ok(Object.keys(mapa).length > 1000, "el universo UE tiene unas 1.500 empresas");
     for (const t of Object.keys(mapa)) {
-        assert.match(t, /^[A-Z0-9-]+\.(DE|PA|MC|MI|VI|AS)$/, t);
+        assert.match(t, /^[A-Z0-9-]+\.(DE|PA|MC|MI|VI|AS|BR|LS|IR|HE|AT|TL|RG|VS)$/, t);
         assert.ok(validos.has(mapa[t]), t + ": " + mapa[t]);
     }
 });

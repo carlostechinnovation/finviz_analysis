@@ -1,6 +1,6 @@
 {
   "proyecto": "finviz_analysis",
-  "actualizado": "2026-12-26",
+  "actualizado": "2027-01-01",
   "objetivo": "Explicar, criterio a criterio, por qué una empresa cumple o no un screener de solvencia, puntuarla con pesos que priman la solvencia y seguir cada semana la evolución de esa puntuación y su relación con el precio.",
   "leyenda": {
     "tipo": "capacidad = amplía lo que el proyecto puede hacer; rigor = corrige un sesgo o una diferencia de definición; diagnóstico = solo mide o informa.",
@@ -194,11 +194,12 @@
     },
     {
       "id": "FA-UE",
-      "titulo": "Modo UE: la misma web y el mismo proceso semanal para las empresas del DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX",
+      "titulo": "Modo UE: la misma web y el mismo proceso semanal para las empresas de las bolsas de 14 países de la zona euro",
       "tipo": "capacidad",
       "estado": "implementado pendiente de probar",
       "fecha_estado": "2026-12-13",
       "pendiente": [
+        "Universo ampliado el 2027-01-01 de 195 a 1.537 empresas: medir cuánto tarda el primer ciclo y cuántas quedan sin ficha.",
         "En el servidor: git pull, copiar indices_ue.csv y lanzar --comprobar con la configuración UE (diseno_informatico.md §14.4).",
         "Crear la tarea FinvizAnalysis_Solvencia_UE_Diaria: el 2026-12-19 no estaba dada de alta.",
         "Validar el primer ciclo semanal UE y su email."
@@ -214,7 +215,7 @@
       "tests": "node --test: FuenteYahooUE con respuestas de Yahoo guardadas como fixtures (gráfico, timeseries y estadísticas clave), cálculo de LT Debt/Eq, Gross Margin, técnicos y dilución con split; los 21 filtros con una ficha UE; ?mercado=ue sin romper EE. UU. pytest: configuracion_ue.yml, universo UE y tabla propia. Ningún test sale a Internet.",
       "documentacion": "diseno_funcional.md: nueva sección para el modo UE (fuentes, filtros, dilución, NIIF 16 y limitaciones) con referencias; diseno_informatico.md: fuente UE, configuración, tabla y planificación; README: una línea. Sin .md nuevos.",
       "riesgos": "Endpoints no oficiales de Yahoo: pueden cambiar de formato o bloquearse (bolsa ya depende de Yahoo para las velas). El dominio de Yahoo en r.jina.ai puede sufrir un bloqueo anónimo de unos 15 min, como Finviz (AbuseAlleviationError). La página de estadísticas clave trae varias columnas por fila (histórico): hay que leer solo la actual. En bancos y aseguradoras Yahoo no da activo ni pasivo corriente (comprobado con SAN.MC): Current Ratio sale N/A (−1), igual que en EE. UU.",
-      "dependencias": "permanentes/indices_ue.csv de BOLSA UE: ya existe desde el 2026-12-02 (fase 0 de bolsa, eb946fee; 195 empresas, en git en bolsa). Aquí se copia fuera de git, como el del Russell 3000.",
+      "dependencias": "permanentes/indices_ue.csv de BOLSA UE: ya existe desde el 2026-12-02 (fase 0 de bolsa, eb946fee; 1.537 empresas desde el 2026-12-31, en git en bolsa). Aquí se copia fuera de git, como el del Russell 3000.",
       "fundamento": "Fama y French (2012) y Rouwenhorst (1998): las regularidades de las acciones de EE. UU. también aparecen en Europa; Altman (1968) y Beaver (1966): apalancamiento y liquidez predicen la insolvencia sea cual sea el mercado; McLean, Pontiff y Watanabe (2009): la emisión de acciones predice peores rentabilidades en 41 países; Dawes (1979): los pesos de criterio experto se pueden trasladar sin reestimarlos.",
       "coste_implantacion": "5-7 días (web UE 3-4, proceso y configuración 1-2, documentación y tests 1)",
       "impacto_estimado": {

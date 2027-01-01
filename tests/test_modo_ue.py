@@ -1,6 +1,6 @@
 """
 Modo UE del proceso de solvencia (mejora FA-UE): configuracion propia,
-universo de los 6 indices, sectores para la web, enlaces del informe a Yahoo y
+universo de la zona euro, sectores para la web, enlaces del informe a Yahoo y
 web con ?mercado=ue. Sin Internet, BD ni email.
 """
 import re
@@ -55,7 +55,7 @@ def test_configuracion_ue_separa_todo_de_eeuu():
     assert ue.get("lectura.proxy_peticiones_max_por_ticker") == 3
     js = (RAIZ / "docs" / "yahoo_ue.js").read_text(encoding="utf-8")
     assert "const PETICIONES_FICHA_YAHOO = 3;" in js
-    assert ue.get("ciclo.dias") == 7 and ue.get("ciclo.duracion_max_horas") == 3
+    assert ue.get("ciclo.dias") == 7 and ue.get("ciclo.duracion_max_horas") == 4.5
     assert timeout_lote_min(100, ue.get("lectura")) == pytest.approx(2 * 301 / 18)
     assert "{ticker}" in ue.get("email.url_ficha") and ue.get("email.fuente_ficha") == "Yahoo"
     assert eeuu.get("email.url_ficha") == URL_FICHA_FINVIZ
@@ -76,6 +76,13 @@ def test_universo_ue_con_el_lector_de_siempre(tmp_path):
     ruta.write_text(UNIVERSO_UE, encoding="utf-8")
     tickers, alias = leer_universo(ruta)
     assert tickers == ["SAP.DE", "SAN.MC", "ML.PA", "ENEL.MI"] and alias == {}
+
+
+def test_tickers_que_empiezan_por_digito_solo_con_sufijo_de_bolsa(tmp_path):
+    ruta = tmp_path / "indices_ue.csv"
+    ruta.write_text("Ticker,Name,Asset Class\n" + "".join(
+        f"{t},X,Equity\n" for t in ("1U1.DE", "74SW.PA", "NDA-FI.HE", "2299955D", "BRK B")), encoding="utf-8")
+    assert leer_universo(ruta)[0] == ["1U1.DE", "74SW.PA", "NDA-FI.HE", "BRK-B"]
 
 
 def test_sectores_ue_codigos_de_la_web(tmp_path):

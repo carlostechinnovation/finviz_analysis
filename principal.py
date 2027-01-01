@@ -2,7 +2,7 @@
 Proceso de solvencia de finviz_analysis: puntos de todo el Russell 3000 en
 ciclos semanales, con un lanzamiento diario que empieza un ciclo, lo reanuda o
 no hace nada (diseno_informatico.md 6). Con --config config/configuracion_ue.yml,
-lo mismo para las empresas de los 6 indices de la zona euro (modo UE, web con
+lo mismo para las empresas de las bolsas de la zona euro (modo UE, web con
 ?mercado=ue; diseno_informatico.md 14).
 
     python principal.py                  lanzamiento diario (decide, ejecuta y, al cerrar el ciclo, email)

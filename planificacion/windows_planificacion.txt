@@ -38,8 +38,9 @@ schtasks /create /tn "FinvizAnalysis_Solvencia_Diaria" /tr "C:\DATOS\GITHUB\finv
     con el ciclo EEUU (viernes 23:00 -> sabado ~05:00) ni con las tareas
     de bolsa (01:00, 06:00, 17:00) en el cupo de r.jina.ai (por IP), que
     es el respaldo del proxy propio.
-  - Tope de 3 h por lanzamiento (ciclo.duracion_max_horas): nunca
-    empieza lotes despues de las 15:00.
+  - Tope de 4,5 h por lanzamiento (ciclo.duracion_max_horas): nunca
+    empieza lotes despues de las 16:30. Con 1.537 empresas, un ciclo
+    tarda unas 2-3 h; si no acaba, sigue al dia siguiente.
   - El dia de la semana del ciclo lo fija el PRIMER lanzamiento con la
     tabla vacia: /sd pone la fecha del primer lanzamiento en un SABADO.
     El formato de /sd es el de la configuracion regional del servidor

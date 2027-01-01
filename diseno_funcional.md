@@ -590,11 +590,11 @@ Por qué tiene sentido trasladar la puntuación sin reestimarla:
 - La emisión de acciones predice peores rentabilidades también fuera de EE. UU., en 41 países [47], así que el veto por dilución (§7.5) conserva su fundamento.
 - Un modelo lineal con pesos de criterio experto funciona casi tan bien como uno estimado [8]. Lo que no se sabe todavía es si el umbral de 16 corta en el mismo sitio de la distribución europea (§10.5).
 
-### 10.1. Universo: los 6 índices de BOLSA UE
+### 10.1. Universo: las bolsas de la zona euro de BOLSA UE
 
-Las empresas del **DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX** (195 en `permanentes/indices_ue.csv`, el mismo fichero de bolsa, copiado fuera de git como el del Russell 3000). Es el mismo universo que el FUTURO UE de bolsa, así que las dos series se pueden cruzar. Los tickers llevan el sufijo de Yahoo (`SAP.DE`, `ITX.MC`, `ENEL.MI`, `OMV.VI`…).
+Las empresas del mercado principal de las bolsas de **14 países de la zona euro** (Alemania, Francia, Italia, Finlandia, Grecia, España, Países Bajos, Bélgica, Austria, Portugal, Lituania, Estonia, Irlanda y Letonia) que tienen datos de solvencia en Yahoo: 1.537 el 31-dic-2026 (en `permanentes/indices_ue.csv`, el mismo fichero de bolsa, copiado fuera de git como el del Russell 3000). Es el mismo universo que el FUTURO UE de bolsa, así que las dos series se pueden cruzar. Los tickers llevan el sufijo de Yahoo (`SAP.DE`, `ITX.MC`, `ENEL.MI`, `OMV.VI`…).
 
-Se descartó un universo más amplio (MDAX, SBF 120, STOXX Europe 600) para la primera versión: triplicaría la duración, añadiría empresas pequeñas con huecos en Yahoo y, en el STOXX 600, otras divisas con umbrales pensados en dólares (FA-UE-UNIVERSO-AMPLIO).
+Hasta el 1-ene-2027 eran las 195 de los seis índices (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX). Se amplió a la vez que bolsa, por decisión del propietario. Las nuevas son sobre todo empresas pequeñas: habrá más empresas "sin ficha" y precios de valores que apenas se negocian, cuyos criterios técnicos significan poco. La primera semana, las nuevas no tienen cambio de puntos, porque no hay dato anterior. Solo hay acciones en euros.
 
 ### 10.2. Fuente: tres peticiones a Yahoo por empresa
 
@@ -649,7 +649,7 @@ Las velas sin cierre se descartan antes de calcular: Yahoo publica a veces una v
 
 **Dilución.** Sustituye a SEC EDGAR (§6). Se compara el número de acciones ordinarias del último dato con el de hace unos 12 meses, con el mismo cálculo de `calculaDilucion`, el mismo umbral del 20 % y el mismo −99 (§7.5). Antes se ajusta la cifra antigua por los *splits* del gráfico: sin ese ajuste, un *split* 2:1 parecería una emisión del 100 %, el falso positivo que en EE. UU. dio IESC. Sin datos suficientes sale "(SIN DATOS: ver a mano)", como en EE. UU. Las emisiones de acciones predicen peores rentabilidades también en Europa [47].
 
-**Sectores.** Los de Yahoo son los de Finviz con un nombre distinto ("Financial Services" es "Financial"), así que el filtro "Excluir sectores" (§7.9) funciona igual. Para no gastar una petición más por empresa, el sector sale de `docs/sectores_ue.csv`, generado del universo de bolsa. Un ticker que no está en él sale como "(desconocido)" y no se oculta. Hoy le falta `ML.PA`, que no tiene sector en el universo de bolsa.
+**Sectores.** Los de Yahoo son los de Finviz con un nombre distinto ("Financial Services" es "Financial"), así que el filtro "Excluir sectores" (§7.9) funciona igual. Para no gastar una petición más por empresa, el sector sale de `docs/sectores_ue.csv`, generado del universo de bolsa. Un ticker que no está en él sale como "(desconocido)" y no se oculta. Hoy le faltan `ML.PA`, `DISL.BR` e `IGR1R.RG`, que no tienen sector en el universo de bolsa.
 
 ### 10.5. Puntuación, umbral y máximo
 
@@ -662,15 +662,15 @@ Las velas sin cierre se descartan antes de calcular: Yahoo publica a veces una v
 
 Es el mismo proceso de §9 con `--config config/configuracion_ue.yml`. Comparte el código y cambia solo la configuración:
 
-- **Universo:** el de §10.1, unas 195 empresas en 2 lotes.
+- **Universo:** el de §10.1, 1.537 empresas en 16 lotes.
 - **Datos propios:** tabla `finvizanalysis.solvencia_ue` (mismas columnas que `solvencia`), carpeta `C:\finvizanalysis\ue\` y logs `finvizanalysis_ue.log` y `finvizanalysis_ue_lanzamiento.log`. El ciclo se reanuda leyendo las líneas `CICLO` y `TICKER` del log (§9.3), así que los dos mercados no pueden compartirlo.
-- **Email:** `SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)`, con el objetivo "guardar PUNTOS DE SOLVENCIA de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX) y calcular CAMBIOS en los puntos de cada empresa". Los tickers enlazan a su ficha de Yahoo. La escala de verdes llega a 25,01 y el umbral es 16.
-- **Duración.** Por la ley de Little [34], con el proxy propio, 3 · 195 peticiones de 1,2 a 2,4 s son de 12 a 24 min por ciclo. Si todo va por `r.jina.ai`, 3 · 195 / 18 ≈ 33 min como mínimo, más repescas: unos 35-45 min. La espera máxima por lote es `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min.
+- **Email:** `SOLVENCIA - UE - Puntos N empresas (dd-mmm-aaaa)`, con el objetivo "guardar PUNTOS DE SOLVENCIA de las empresas de las bolsas de 14 países de la zona euro y calcular CAMBIOS en los puntos de cada empresa". Los tickers enlazan a su ficha de Yahoo. La escala de verdes llega a 25,01 y el umbral es 16.
+- **Duración.** Por la ley de Little [34], con el proxy propio, 3 · 1.537 peticiones de 1,2 a 2,4 s son de 1,5 a 3 h por ciclo. Si todo va por `r.jina.ai`, 3 · 1.537 / 18 ≈ 4 h 20 min como mínimo, más repescas: no cabe en un lanzamiento y el ciclo sigue al día siguiente. La espera máxima por lote es `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min.
 
 **Calendario: lanzamiento diario a las 12:00 (hora de Madrid) y ciclo en sábado.**
 
-- **Cierre del viernes, como en EE. UU.** Las seis bolsas cierran su sesión continua a las 17:30, hora de Madrid [50]. El sábado a las 12:00 todas las empresas se leen con el cierre del viernes, el mismo día de la semana que mide el ciclo de EE. UU. (viernes a las 23:00, §9.3). Así una semana UE y una semana EE. UU. terminan el mismo día.
-- **Sin solaparse en el cupo de `r.jina.ai`, que es por IP** (el respaldo si falla el proxy propio). En el servidor ya hay, entre otras, el FUTURO UE de bolsa (01:00), el FUTURO EE. UU. (06:00), Solana (08:30, de lunes a viernes), los PASADO de bolsa (17:00, el primer sábado y el primer domingo de mes) y el ciclo EE. UU. (viernes 23:00 → sábado hacia las 05:00). A las 12:00 no hay nada, y el tope por lanzamiento es de 3 h: un lanzamiento UE nunca empieza lotes después de las 15:00.
+- **Cierre del viernes, como en EE. UU.** Ninguna bolsa del universo cierra su sesión continua después de las 17:30, hora de Madrid [50]. El sábado a las 12:00 todas las empresas se leen con el cierre del viernes, el mismo día de la semana que mide el ciclo de EE. UU. (viernes a las 23:00, §9.3). Así una semana UE y una semana EE. UU. terminan el mismo día.
+- **Sin solaparse en el cupo de `r.jina.ai`, que es por IP** (el respaldo si falla el proxy propio). En el servidor ya hay, entre otras, el FUTURO UE de bolsa (01:00), el FUTURO EE. UU. (06:00), Solana (08:30, de lunes a viernes), los PASADO de bolsa (17:00, el primer sábado y el primer domingo de mes) y el ciclo EE. UU. (viernes 23:00 → sábado hacia las 05:00). A las 12:00 no hay nada, y el tope por lanzamiento es de 4,5 h: un lanzamiento UE nunca empieza lotes después de las 16:30.
 - **Lanzamiento diario por la misma razón que en EE. UU.** (§9.3): si el sábado se corta, el lanzamiento del día siguiente reanuda. Esas empresas se leen un día laborable a mediodía, con el mercado abierto: su precio es de media sesión. Solo afecta a los ciclos cortados.
 - **El primer ciclo debe empezar en sábado.** Con la tabla vacía, el primer lanzamiento empieza ciclo, y el día de la semana lo fija ese primer ciclo (§9.3). Por eso la tarea se crea con fecha de inicio en sábado (`diseno_informatico.md` §11).
 

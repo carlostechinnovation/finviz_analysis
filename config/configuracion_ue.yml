@@ -2,8 +2,8 @@
 #  finviz_analysis - Proceso de solvencia, MODO UE (mejora FA-UE)
 #
 #  El mismo principal.py con --config config/configuracion_ue.yml:
-#  empresas de los 6 indices de BOLSA UE (DAX, CAC 40, IBEX 35,
-#  FTSE MIB, ATX y AEX), puntuadas por la web con ?mercado=ue (ficha y
+#  empresas del universo de BOLSA UE (bolsas de 14 paises de la
+#  zona euro), puntuadas por la web con ?mercado=ue (ficha y
 #  dilucion de Yahoo). Datos, logs, tabla y asunto propios: los dos
 #  mercados nunca mezclan sus lineas CICLO/TICKER ni sus filas.
 #
@@ -21,7 +21,7 @@ rutas:
   dir_logs: C:\finvizanalysis\ue\volatiles\logs
   # Logs finvizanalysis_ue.log (ciclo) y finvizanalysis_ue_lanzamiento.log (decision diaria)
   prefijo_log: finvizanalysis_ue
-  # Universo: copia de bolsa/permanentes/indices_ue.csv (195 empresas). No se versiona (.gitignore)
+  # Universo: copia de bolsa/permanentes/indices_ue.csv (1.537 empresas). No se versiona (.gitignore)
   universo_csv: permanentes\indices_ue.csv
   dir_secretos: C:\bolsa\secretos\secretos.yml
 
@@ -51,7 +51,7 @@ ciclo:
   # completa en Yahoo y sin coincidir con el ciclo de EE. UU. (viernes 23:00 - sabado ~05:00) en el
   # cupo de r.jina.ai (diseno_informatico.md 11)
   dias: 7
-  duracion_max_horas: 3       # acaba antes de las 15:00, lejos de los PASADO de bolsa de las 17:00
+  duracion_max_horas: 4.5     # no empieza lotes pasadas las 16:30, antes de los PASADO de bolsa de las 17:00
 
 analisis:
   umbral_puntos: 16           # el mismo que EE. UU. en la v1 (revision tras ~8 ciclos: FA-UE-CALIBRACION)
@@ -69,7 +69,7 @@ email:
   activar: true
   mercado: UE
   titulo: finviz_analysis
-  objetivo: "guardar PUNTOS DE SOLVENCIA de las empresas de los 6 índices principales de la zona euro (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX) y calcular CAMBIOS en los puntos de cada empresa."
+  objetivo: "guardar PUNTOS DE SOLVENCIA de las empresas de las bolsas de 14 países de la zona euro y calcular CAMBIOS en los puntos de cada empresa."
   # Ficha enlazada desde cada ticker del cuerpo del email, y nombre de la fuente en los textos
   url_ficha: "https://finance.yahoo.com/quote/{ticker}/"
   fuente_ficha: Yahoo

@@ -19,7 +19,9 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-_TICKER_VALIDO = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+# EE. UU.: empieza por letra (la cartera del IWV trae codigos internos numericos que no cotizan).
+# Con sufijo de bolsa de Yahoo (UE), tambien por digito: 1U1.DE, 74SW.PA
+_TICKER_VALIDO = re.compile(r"^(?:[A-Z][A-Z0-9.\-]{0,9}|[A-Z0-9][A-Z0-9\-]{0,9}\.[A-Z]{2})$")
 _SIN_MERCADO = re.compile(r"NO MARKET|Non-Nms", re.I)
 _NO_ACCION = re.compile(r"\bCVR\s*$|\bESCROW\b|\bRIGHTS\b", re.I)
 _CLASE = re.compile(r"\bCLASS ([A-Z])\s*$")

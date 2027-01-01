@@ -357,7 +357,7 @@ Schema `finvizanalysis` (`bd.database`; el `mariadb.database` del fichero de sec
 - **Sin ficha.** Los tickers sin ficha no tienen fila.
 - **Acceso.** El código accede por la interfaz `Repositorio` (`modulos/bd`), con dos implementaciones: `RepositorioMariaDB` (producción) y `RepositorioMemoria` (tests). La factoría es `crear_repositorio`.
 - **Sin capas Medallion**, por decisión del propietario: una sola tabla con el dato ya elaborado (diseno_funcional §8).
-- **Modo UE.** Tabla `finvizanalysis.solvencia_ue`, creada con el mismo `sql/crear_solvencia.sql` (el nombre sale de `bd.tabla`) y con las mismas columnas. Los tickers llevan el sufijo de Yahoo (`SAP.DE`) y el precio es el último cierre del gráfico de Yahoo, en euros. Unas 195 filas por semana.
+- **Modo UE.** Tabla `finvizanalysis.solvencia_ue`, creada con el mismo `sql/crear_solvencia.sql` (el nombre sale de `bd.tabla`) y con las mismas columnas. Los tickers llevan el sufijo de Yahoo (`SAP.DE`) y el precio es el último cierre del gráfico de Yahoo, en euros. Unas 1.537 filas por semana.
 
 ## 8. Informe y email
 
@@ -468,7 +468,7 @@ Las credenciales quedan en claves internas (`_bd`, `_email`) que nunca se escrib
 
 En ishares.com, en la página del ETF **iShares Russell 3000 (IWV)**, descargar "Detailed Holdings and Analytics" (CSV) y guardarlo, tal cual, como `permanentes\russell3000_bruto.csv`. Es el mismo fichero que bolsa (`bolsa\permanentes\russell3000_bruto.csv`). No se versiona (`.gitignore`): es contenido de BlackRock y el repositorio es público. Por eso `git pull` no lo trae y hay que copiarlo a mano en cada equipo nuevo (§9). Sin él, el lanzamiento falla antes de abrir la web, con `FileNotFoundError` y email de error, y no escribe nada en la tabla. Conviene renovarlo cada trimestre, tras la reconstitución del índice.
 
-**Modo UE.** `permanentes\indices_ue.csv` es el universo de BOLSA UE, que bolsa sí versiona (`bolsa\permanentes\indices_ue.csv`, 195 empresas). Aquí también queda fuera de git y se copia a mano (§14.4). Si bolsa lo cambia, se copia de nuevo y se regenera `docs/sectores_ue.csv` (§14.3).
+**Modo UE.** `permanentes\indices_ue.csv` es el universo de BOLSA UE, que bolsa sí versiona (`bolsa\permanentes\indices_ue.csv`, 1.537 empresas). Aquí también queda fuera de git y se copia a mano (§14.4). Si bolsa lo cambia, se copia de nuevo y se regenera `docs/sectores_ue.csv` (§14.3).
 
 ## 11. Planificación
 
@@ -489,7 +489,7 @@ schtasks /create /tn "FinvizAnalysis_Solvencia_UE_Diaria" /tr "C:\DATOS\GITHUB\f
 
 Tarea del modo UE (`FinvizAnalysis_Solvencia_UE_Diaria`, diseno_funcional §10.6):
 
-- **A las 12:00, con el ciclo en sábado.** Lee el cierre del viernes de las seis bolsas, como el ciclo de EE. UU., y no coincide en el cupo de `r.jina.ai` (el respaldo del proxy propio) con el ciclo de EE. UU. (viernes 23:00 → sábado hacia las 05:00) ni con las tareas de bolsa (01:00, 06:00 y 17:00).
+- **A las 12:00, con el ciclo en sábado.** Lee el cierre del viernes de todas las bolsas, como el ciclo de EE. UU., y no coincide en el cupo de `r.jina.ai` (el respaldo del proxy propio) con el ciclo de EE. UU. (viernes 23:00 → sábado hacia las 05:00) ni con las tareas de bolsa (01:00, 06:00 y 17:00).
 - **Primer lanzamiento en sábado.** `/sd` fija la fecha del primer lanzamiento en un sábado (19/12/2026), porque con la tabla vacía el primer lanzamiento empieza el ciclo y fija su día de la semana. El formato de `/sd` es el regional del servidor (`dd/mm/aaaa` en español). Si esa fecha ya pasó, se pone la del sábado siguiente.
 - **Tope de 3 h** (`ciclo.duracion_max_horas`): un lanzamiento no empieza lotes después de las 15:00. El ciclo normal dura unos 35–45 min.
 - `run_solvencia_ue_auto.bat` llama a `ejecutar.bat --config config\configuracion_ue.yml` con `< nul`.
@@ -520,7 +520,7 @@ Tarea del modo UE (`FinvizAnalysis_Solvencia_UE_Diaria`, diseno_funcional §10.6
 
 ## 14. Modo UE (`?mercado=ue`)
 
-La misma web y el mismo proceso semanal para las empresas de BOLSA UE (DAX, CAC 40, IBEX 35, FTSE MIB, ATX y AEX), con la ficha construida con datos de Yahoo. El porqué de cada decisión está en [diseno_funcional.md §10](diseno_funcional.md#10-modo-ue-mercadoue).
+La misma web y el mismo proceso semanal para las empresas de BOLSA UE (bolsas de 14 países de la zona euro), con la ficha construida con datos de Yahoo. El porqué de cada decisión está en [diseno_funcional.md §10](diseno_funcional.md#10-modo-ue-mercadoue).
 
 ### 14.1. Web: una interfaz de fuente con dos implementaciones
 
@@ -547,7 +547,7 @@ La misma web y el mismo proceso semanal para las empresas de BOLSA UE (DAX, CAC 
 - **Descarga** (`descargaFichaYahoo`): primero el gráfico (si Yahoo no conoce el ticker, "sin ficha" definitivo, sin reintentos); después las series y las estadísticas clave en paralelo. Las tres van por `pideYahoo`: primero al proxy propio y, si falla, a Jina (`pideConRespaldo`), con la cola y los reintentos de §1; un ticker que Yahoo no conoce no se repite en Jina. `datosCompartidosYahoo` guarda la *promesa* del gráfico y de las series por ticker, así que la dilución no repite peticiones. Validaciones:
   - JSON ilegible: se reintenta.
   - Estadísticas clave: si llega la página de seguimiento de Yahoo (sin "Valuation Measures") o menos de `MIN_ESTADISTICAS_YAHOO` = 8 etiquetas, se reintenta. Con la página buena, `completaEstadisticasYahoo` calcula con las series los ratios que falten (diseno_funcional §10.2) y el log los enumera. Si aun así hay menos de `MIN_FUNDAMENTALES_YAHOO` = 6 datos (no `--` ni `N/A`), es definitivo: "Yahoo no publica los fundamentales de la empresa (N de 15 estadísticas clave con dato)".
-- **Coste.** 3 peticiones por empresa, frente a las 2–4 de EE. UU. Por el proxy propio, de 1,2 a 2,4 s por petición: unas 195 empresas tardan de 12 a 24 minutos (medido en local el 2026-12-23: 40 empresas en 191 s). Si todo va por Jina, a 18 por minuto, unos 33 minutos.
+- **Coste.** 3 peticiones por empresa, frente a las 2–4 de EE. UU. Por el proxy propio, de 1,2 a 2,4 s por petición: las 1.537 empresas tardan de 1,5 a 3 horas (medido en local el 2026-12-23: 40 empresas en 191 s). Si todo va por Jina, a 18 por minuto, unas 4 h 20 min.
 
 ### 14.2. Proceso semanal: solo cambia la configuración
 
@@ -562,26 +562,26 @@ La misma web y el mismo proceso semanal para las empresas de BOLSA UE (DAX, CAC 
 | `web.url` | la web publicada | la web publicada con `?mercado=ue` |
 | `lectura.proxy_peticiones_max_por_ticker` | 4 | 3 |
 | `lectura.tickers_comprobacion` | `AAPL`, `MSFT` | `SAP.DE`, `ITX.MC` |
-| `ciclo.duracion_max_horas` | 22 | 3 |
+| `ciclo.duracion_max_horas` | 22 | 4,5 |
 | `analisis.puntos_maximos` | 26,31 | 25,01 (sin Short Float) |
-| `email.mercado`, `email.objetivo` | `EEUU`, puntos y cambios de todas las empresas | `UE`, puntos y cambios de los 6 índices |
+| `email.mercado`, `email.objetivo` | `EEUU`, puntos y cambios de todas las empresas | `UE`, puntos y cambios de las bolsas de la zona euro |
 | `email.url_ficha`, `email.fuente_ficha` | ficha de Finviz, `Finviz` | `https://finance.yahoo.com/quote/{ticker}/`, `Yahoo` |
 
 `tests/test_modo_ue.py` comprueba que las dos configuraciones tienen las mismas claves y que no comparten carpeta, log ni tabla.
 
-- **Universo** (`modulos/universo`, `leer_universo`): el mismo lector que el del Russell 3000. `indices_ue.csv` de bolsa tiene el mismo formato que la cartera de iShares (cabecera de fondo, columnas `Ticker`, `Name`, `Exchange`, `Asset Class`…), con el ticker de Yahoo (`ADS.DE`) en la columna `Ticker`, así que se leen igual.
+- **Universo** (`modulos/universo`, `leer_universo`): el mismo lector que el del Russell 3000. `indices_ue.csv` de bolsa tiene el mismo formato que la cartera de iShares (cabecera de fondo, columnas `Ticker`, `Name`, `Exchange`, `Asset Class`…), con el ticker de Yahoo (`ADS.DE`) en la columna `Ticker`, así que se leen igual. Un ticker puede empezar por dígito solo si lleva sufijo de bolsa (`1U1.DE`).
 - **URL.** `url_lote` y `url_web_tickers` añaden sus parámetros con `&` cuando `web.url` ya trae `?mercado=ue`.
-- **Duración.** 2 lotes con una espera máxima de `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min cada uno; el ciclo completo, unos 35–45 min con repescas.
+- **Duración.** 16 lotes con una espera máxima de `min(60, max(20, 2 · (3·100 + 1) / 18))` ≈ 33 min cada uno; el ciclo completo, unas 2–3 h con repescas por el proxy propio.
 
 ### 14.3. Sectores (`modulos/universo/sectores_ue.py`)
 
-`docs/sectores_ue.csv` se genera del universo de bolsa y se versiona: son 194 líneas con un ticker y un código de sector de Finviz, sin datos de Yahoo más allá del nombre del sector. Se regenera tras copiar un `indices_ue.csv` nuevo:
+`docs/sectores_ue.csv` se genera del universo de bolsa y se versiona: son 1.534 líneas con un ticker y un código de sector de Finviz, sin datos de Yahoo más allá del nombre del sector. Se regenera tras copiar un `indices_ue.csv` nuevo:
 
 ```bat
 python -m modulos.universo.sectores_ue          :: --config config\configuracion_ue.yml --salida docs\sectores_ue.csv
 ```
 
-`codigo_sector` (`modulos/universo/sectores.py`, el mismo del informe, §8) traduce el sector de Yahoo al código de Finviz (`Financial Services` → `financial`). Avisa de los tickers sin sector (hoy `ML.PA`) o con un sector que no reconoce. `tests/test_modo_ue.py` comprueba que los códigos y nombres son los de `SECTORES_FINVIZ` y que el CSV publicado coincide con el que se generaría del universo.
+`codigo_sector` (`modulos/universo/sectores.py`, el mismo del informe, §8) traduce el sector de Yahoo al código de Finviz (`Financial Services` → `financial`). Avisa de los tickers sin sector (hoy `ML.PA`, `DISL.BR` e `IGR1R.RG`) o con un sector que no reconoce. `tests/test_modo_ue.py` comprueba que los códigos y nombres son los de `SECTORES_FINVIZ` y que el CSV publicado coincide con el que se generaría del universo.
 
 ### 14.4. Instalación en el servidor
 
